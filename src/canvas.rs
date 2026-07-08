@@ -1,15 +1,15 @@
 #![allow(unused_imports)]
 use eframe::{egui, App, Frame};
-use egui::{Scene, Ui, Pos2};
+use egui::{Scene, Ui, Pos2, Vec2};
 use std::time::{Duration, Instant};
 use rayon::prelude::*;
 
 use crate::*;
 use display_info::DisplayInfo;
+use eframe::emath::Rot2;
 
 type LayoutT = Vec<Vec<Option<usize>>>;
 
-const MAX_TEXTURE_SIZE : f32 = 16384.0;
 
 
 #[derive(Debug, Clone, Copy)]
@@ -37,8 +37,22 @@ impl Rotation {
         l * std::f32::consts::PI / 180.0
     }
 
+    // rotate on the spot
     fn rot_rect(&self, rect: &egui::Rect) -> egui::Rect {
-        return rect.rotate_bb(eframe::emath::Rot2::from_angle(self.angle()));
+        return rect.rotate_bb(Rot2::from_angle(self.angle()));
+    }
+    fn rot_vec(&self, v: Vec2) -> Vec2 {
+        match self {
+            Self::R0 => v,
+            Self::R90 => Vec2{x: -v.y, y: v.x},
+            Self::R180 => Vec2{x: -v.x, y: -v.y},
+            Self::R270 => Vec2{x: v.y, y: -v.x},
+        }
+    }
+
+    fn rot_pos(&self, pos: &Pos2) -> Pos2 {
+        let v = self.rot_vec(pos.to_vec2());
+        return v.to_pos2()
     }
     fn backwards(&self) -> Rotation {
         match self {
@@ -210,16 +224,8 @@ impl Canvas {
             CanvasType::Projection => self.calc_real_scale_factor(),
             CanvasType::Preview => {
                 let sf = 2.0;
-                if let Some(pdf) = &self.pdf {
-                    let bounds = pdf.lock().unwrap().get_doc().load_page(0).unwrap().bounds().unwrap();
-                    let d = bounds.height().max(bounds.width());
-                    // max texture size
-                    if d * sf < MAX_TEXTURE_SIZE {
-                        return sf;
-                    }
-                    else {
-                        return 1.0;
-                    }
+                if self.pdf.is_some() {
+                    return sf;
                 }
                 else {
                     return 1.0;
@@ -244,7 +250,7 @@ impl Canvas {
         return sf;
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<egui::TextureHandle>) {
+    pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<PageTextures>) {
        // DisplayInfo { id: 4, name: "Display 4", friendly_name: "Apple TV (AirPlay)", raw_handle: 4, x: 1728, y: 397, width: 1280, height: 720, width_mm: 451, height_mm: 253, rotation: 0.0, scale_factor: 1.0, frequency: 60.0, is_primary: false, is_builtin: false }
        
 
@@ -266,7 +272,7 @@ impl Canvas {
         self.create_layout();
         scene.show(ui, scene_rect, |ui| {
             if self.pdf.is_some() {
-                self.layout_images(ui, false, textures);
+                self.layout_images(ui, textures);
 
                 if let Some(connected_rect) = self.connected_scene_rect && self.show_projection_handle {
                     // the handle needs to be propotional to the width of the scene or it will get
@@ -290,7 +296,7 @@ impl Canvas {
                         egui::StrokeKind::Outside,
                     );
                     
-                    let button_rect = Rect::from_center_size(pos, egui::Vec2::splat(radius * 2.0));
+                    let button_rect = Rect::from_center_size(pos, Vec2::splat(radius * 2.0));
                     let response = ui.place(button_rect,
                             egui::Button::new(" ")
                             .fill(egui::Color32::TRANSPARENT)
@@ -478,73 +484,58 @@ impl Canvas {
         self.num_rows = num_rows;
     }
 
-    pub fn get_textures(&self, ctx: &egui::Context) -> Vec<egui::TextureHandle> {
+    pub fn get_textures(&self, ctx: &egui::Context) -> Vec<PageTextures> {
         let canvas_type = self.canvas_type;
-        let textures: Vec<egui::TextureHandle> = (&self.c_imgs).into_par_iter()
+        let textures: Vec<PageTextures> = (&self.c_imgs).into_par_iter()
             .enumerate()
             .map(|(i, img)| {
                 let id = match canvas_type {
                     CanvasType::Preview => format!("preview_page_{i}"),
                     CanvasType::Projection => format!("projection_page_{i}"),
                 };
-                return ctx.load_texture(id, img.clone(), Default::default());
+                return PageTextures::new(ctx, img.clone(), &id);
             }).collect();
         return textures;
     }
 
-    fn layout_images(&self, ui: &mut Ui, resize: bool, textures: &Vec<egui::TextureHandle>) {
-        if self.c_imgs.len() == 0 {
-            // TODO set no drag?
+    fn layout_images(&self, ui: &mut Ui, textures: &Vec<PageTextures>) {
+        if textures.len() == 0 {
             return
         }
         for (r, col) in self.current_layout.iter().enumerate() {
             for (c, v) in col.iter().enumerate() {
                 if let Some(v) = v {
-                    //let img = &self.imgs[*v];
-                    let (x, y) = match self.rotation {
-                        Rotation::R0 => {
-                            (c as f32 * self.max_w,
-                            r as f32 * self.max_h)
-                        },
-                        Rotation::R90 => {
-                            (0.0 - r as f32 * self.max_h,
-                            c as f32 * self.max_w)
-                        },
-                        Rotation::R180 => {
-                            (0.0 - (c as f32 * self.max_w),
-                            0.0 - (r as f32 * self.max_h))
-                        },
-                        Rotation::R270 => {
-                            (r as f32 * self.max_h,
-                            0.0 - (c as f32 * self.max_w))
-                        },
-                    };
-                    let min = Pos2{ x: x, y: y};
-                    let max = Pos2{ x: x + self.max_w, y: y + self.max_h };
+                    let pic_origin = Pos2{x: c as f32 * self.max_w, y: r as f32 * self.max_h};
+                    let pic_origin = self.rotation.rot_pos(&pic_origin);
                     let angle = self.rotation.angle();
 
-                    let texture = textures[*v].clone();
-                    let size = texture.size_vec2();
-                    let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
-                    let rect = egui::Rect{ min: min, max: max};
-                    let mut img = egui::Image::new(sized_texture)
-                        .rotate(angle, egui::Vec2::splat(0.0));
+                    let page_textures = textures[*v].clone();
+                    for pos_texture in page_textures.pos_textures {
+                        let texture = pos_texture.texture;
+                        let size = texture.size_vec2();
+                        let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
+                        let pos = pos_texture.pos;
+                        let pos = self.rotation.rot_pos(&pos);
+                        let max_pos = Pos2{x: pos.x + pos_texture.width, y: pos.y + pos_texture.height};
 
-                    if self.mirrored {
-						img = img.clone().uv(egui::Rect::from_min_max(
-							egui::pos2(0.0, 1.0),
-							egui::pos2(1.0, 0.0),
-						));
+                        let min_pos = pos + pic_origin.to_vec2();
+                        let max_pos = max_pos + pic_origin.to_vec2();
+                        let rect = egui::Rect{ min: min_pos, max: max_pos};
+                        let mut img = egui::Image::new(sized_texture)
+                            .rotate(angle, Vec2::splat(0.0));
+
+                        if self.mirrored {
+                            img = img.clone().uv(egui::Rect::from_min_max(
+                                egui::pos2(0.0, 1.0),
+                                egui::pos2(1.0, 0.0),
+                            ));
+                        }
+                        img.paint_at(&ui, rect);
                     }
-                    img.paint_at(&ui, rect);
 
 
                 }
             }
-        }
-
-        if resize {
-            println!("TODO resize");
         }
     }
 

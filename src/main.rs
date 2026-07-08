@@ -34,6 +34,9 @@ use canvas::*;
 mod pdflayout;
 use pdflayout::*;
 
+mod pagetextures;
+use pagetextures::*;
+
 fn main() -> eframe::Result {
 	let args: Args = argh::from_env();
     env_logger::init(); // Log to stderr (if you run with `RUST_LOG=debug`).
@@ -89,8 +92,8 @@ struct ProjectorView {
     projected_scene_rect: Rect,
     layout_scene_rect: Rect,
 
-    preview_textures: Vec<egui::TextureHandle>,
-    projected_textures: Vec<egui::TextureHandle>,
+    preview_textures: Vec<PageTextures>,
+    projected_textures: Vec<PageTextures>,
     layout_textures: Vec<egui::TextureHandle>,
 }
 
@@ -465,7 +468,7 @@ impl eframe::App for ProjectorView {
                 .with_title("Projection");
             // this needs to be called later (as in not .with_fullscreen) or it opens in the same
             // monitor
-            //ctx.send_viewport_cmd_to(v_id, egui::ViewportCommand::Fullscreen(true));
+            //ui.ctx().send_viewport_cmd_to(v_id, egui::ViewportCommand::Fullscreen(true));
 
 
             ui.ctx().show_viewport_immediate(
