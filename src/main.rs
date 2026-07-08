@@ -404,6 +404,7 @@ impl eframe::App for ProjectorView {
 
         self.check_resizing(ui.ctx());
         self.check_updating(ui.ctx());
+        //println!("{:?}", self.projected_canvas.get_scale_factor());
 
         egui::Panel::top("menu_bar").show_inside(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -479,7 +480,9 @@ impl eframe::App for ProjectorView {
                 .with_title("Projection");
             // this needs to be called later (as in not .with_fullscreen) or it opens in the same
             // monitor
-            //ui.ctx().send_viewport_cmd_to(v_id, egui::ViewportCommand::Fullscreen(true));
+            if self.projection_screen != Some(0) {
+                ui.ctx().send_viewport_cmd_to(v_id, egui::ViewportCommand::Fullscreen(true));
+            }
 
 
             ui.ctx().show_viewport_immediate(

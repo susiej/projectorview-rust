@@ -17,7 +17,7 @@ egui_extras = { version = "0.34.1", features = ["default", "image"] }
 egui_file = "0.25.0"
 emath = "0.34.1"
 env_logger = "0.11.9"
-mupdf = { version = "0.6.0", path = "../mupdf-rs" }
+mupdf = { version = "0.8.0", path = "../mupdf-rs" }
 rayon = "1.11.0"
 rfd = "0.17.2"
 serde = { version = "1.0.228", features = ["serde_derive", "derive"] }
