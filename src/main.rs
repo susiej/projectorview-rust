@@ -249,6 +249,45 @@ impl ProjectorView {
         }
 
     }
+
+    fn ui_calibration_window(&mut self, ui: &mut Ui) {
+        let _ = Modal::new(Id::new("Calibrate")).show(ui.ctx(), |ui| {
+            let before_config = self.config.clone();
+            ui.heading("Preferences");
+            egui::ComboBox::from_id_salt("pdf_layout_type")
+                .selected_text(format!("{:?}", self.config.calibration.unit))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.config.calibration.unit, CalibrationUnit::Mms, "mms");
+                    ui.selectable_value(&mut self.config.calibration.unit, CalibrationUnit::Inches, "inches");
+
+            });
+            match self.config.calibration.unit {
+                CalibrationUnit::Mms => {
+                    ui.add(egui::DragValue::new(&mut self.config.calibration.width_mm).speed(1.0).range(10..=4000));
+
+                }
+                CalibrationUnit::Inches => {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut self.config.calibration.width_in_n).speed(1.0).range(10..=4000));
+                        egui::ComboBox::from_id_salt("calibration_width_in_p")
+                            .selected_text(format!("{:?}/8", self.config.calibration.width_in_p))
+                            .show_ui(ui, |ui| {
+                                for i in 1..8 {
+                                    ui.selectable_value(&mut self.config.calibration.width_in_p, i, format!("{}/8", i));
+                                }
+
+                        });
+                    });
+                }
+            }
+            if before_config != self.config {
+                let _ = confy::store("ProjectorView", None, &self.config);
+            }
+            if ui.button("Save").clicked() {
+                self.calibrate_open = false;
+            };
+        });
+    }
 }
 
 fn hash_file_xxhash(filepath: &str) -> Result<u64, std::io::Error> {
@@ -303,47 +342,13 @@ impl eframe::App for ProjectorView {
                 Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
                 PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
                 Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
+                Canvas::ui_rotation(ui, &mut self.projected_canvas);
 
                 if ui.button("Calibrate").clicked() {
                     self.calibrate_open = true;
                 }
                 if self.calibrate_open {
-                    let _ = Modal::new(Id::new("Calibrate")).show(ui.ctx(), |ui| {
-                        let before_config = self.config.clone();
-                        ui.heading("Preferences");
-                        egui::ComboBox::from_id_salt("pdf_layout_type")
-                            .selected_text(format!("{:?}", self.config.calibration.unit))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut self.config.calibration.unit, CalibrationUnit::Mms, "mms");
-                                ui.selectable_value(&mut self.config.calibration.unit, CalibrationUnit::Inches, "inches");
-
-                        });
-                        match self.config.calibration.unit {
-                            CalibrationUnit::Mms => {
-                                ui.add(egui::DragValue::new(&mut self.config.calibration.width_mm).speed(1.0).range(10..=4000));
-
-                            }
-                            CalibrationUnit::Inches => {
-                                ui.horizontal(|ui| {
-                                    ui.add(egui::DragValue::new(&mut self.config.calibration.width_in_n).speed(1.0).range(10..=4000));
-                                    egui::ComboBox::from_id_salt("calibration_width_in_p")
-                                        .selected_text(format!("{:?}/8", self.config.calibration.width_in_p))
-                                        .show_ui(ui, |ui| {
-                                            for i in 1..8 {
-                                                ui.selectable_value(&mut self.config.calibration.width_in_p, i, format!("{}/8", i));
-                                            }
-
-                                    });
-                                });
-                            }
-                        }
-                        if before_config != self.config {
-                            let _ = confy::store("ProjectorView", None, &self.config);
-                        }
-                        if ui.button("Save").clicked() {
-                            self.calibrate_open = false;
-                        };
-                    });
+                    self.ui_calibration_window(ui);
                 }
             }
 
@@ -373,4 +378,5 @@ impl eframe::App for ProjectorView {
             );
         }
     }
+
 }
