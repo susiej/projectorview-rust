@@ -76,7 +76,7 @@ impl Pdf {
     //pub fn create_images(&self, scale_factor: Option<f32>, min_line_width: Option<f32>) -> Vec<egui::Image<'static>> {
     pub fn create_images(&self, scale_factor: Option<f32>, min_line_width: Option<f32>) -> Vec<egui::ColorImage> {
         //let layers = self.doc.layer_ui_configs();
-        let mut imgs: Vec<egui::Image> = Vec::new();
+        //let mut imgs: Vec<egui::Image> = Vec::new();
         let mut c_imgs: Vec<egui::ColorImage> = Vec::new();
 
         let mut ctx = Context::default();
@@ -92,7 +92,7 @@ impl Pdf {
             let page = self.doc.load_page(i).unwrap();
             let mut pdf_page: PdfPage = page.try_into().unwrap();
             let _ = pdf_page.set_rotation(0);
-            let mut pixmap = pdf_page.to_pixmap(&matrix, &Colorspace::device_rgb(), true, true).unwrap();
+            let pixmap = pdf_page.to_pixmap(&matrix, &Colorspace::device_rgb(), true, true).unwrap();
             //pixmap.set_resolution(300, 300);
             //let src = egui::ImageSource::from(( format!("bytes://pdf_{i}.ppm"), pixmap.samples().to_vec()));
             //let img = egui::Image::new(src.clone());

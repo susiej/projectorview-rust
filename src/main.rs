@@ -4,7 +4,7 @@
 use eframe::{egui, App, Frame};
 use egui_file::FileDialog;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use egui::Rect;
 use serde::Deserialize;
 use anyhow::{Result, Context as _};
@@ -24,6 +24,8 @@ use settings::*;
 mod canvas;
 use canvas::*;
 
+mod pdflayout;
+use pdflayout::*;
 
 fn main() -> Result<()> {
     env_logger::init(); // Log to stderr (if you run with `RUST_LOG=debug`).
@@ -58,20 +60,23 @@ struct ProjectorView {
     projected_scene_rect: Rect,
 	last_size: Option<Rect>,
     config: Settings,
+    pdf_layout: Arc<Mutex<PdfLayout>>,
 }
 
 impl ProjectorView {
     fn new(config: Settings) -> Self {
+        let pdf_layout: Arc<Mutex<PdfLayout>> = Default::default();
         Self {
             name: "ProjectorView".to_owned(),
             //scale_factor: 2.0,
             pdf: None,
-            preview_canvas: Canvas::new(CanvasType::Preview),
+            preview_canvas: Canvas::new(CanvasType::Preview, pdf_layout.clone()),
             preview_scene_rect: Rect::ZERO,
             projected_canvas: None,
             projected_scene_rect: Rect::ZERO,
             last_size: None,
             config,
+            pdf_layout,
         }
     }
 
@@ -118,6 +123,10 @@ impl eframe::App for ProjectorView {
                             if let Some(path) = path_buf.to_str() {
                                 let pdf = Pdf::new(path.to_string());
                                 self.pdf = Some(Arc::new(pdf));
+                                let num_pages = self.pdf.as_ref().unwrap().page_count();
+
+                                let _ = &self.pdf_layout.lock().unwrap().set_num_pages(num_pages);
+                                let _ = &self.pdf_layout.lock().unwrap().set_pdf(self.pdf.clone());
                                 self.preview_canvas.set_pdf(self.pdf.clone());
                                 self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
                             }
@@ -128,17 +137,21 @@ impl eframe::App for ProjectorView {
                     }
                 });
             });
+
         });
         
         egui::SidePanel::left("Left").show(ctx, |ui| {
             
             ui.heading("ProjectorView");
+            PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap());
 
+            /*
             ui.horizontal(|ui| {
                 let name_label = ui.label("Your name: ");
                 ui.text_edit_singleline(&mut self.name)
                     .labelled_by(name_label.id);
             });
+            */
         });
         egui::CentralPanel::default().show(ctx, |ui| {
             //let mut preview: Canvas = Canvas::new(CanvasType::Preview);

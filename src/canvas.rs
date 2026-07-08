@@ -6,12 +6,6 @@ use crate::*;
 
 type LayoutT = Vec<Vec<Option<usize>>>;
 
-#[derive(Debug, Clone)]
-pub enum LayoutType {
-    Columns,
-    Rows,
-    Custom,
-}
 
 #[derive(Debug, Clone)]
 pub enum CanvasType {
@@ -23,45 +17,37 @@ pub enum CanvasType {
 #[derive(Debug)]
 pub struct Canvas {
     canvas_type: CanvasType,
+    pdf_layout: Arc<Mutex<PdfLayout>>,
     pdf: Option<Arc<Pdf>>,
     scale_factor: f32,
     min_line_width: u32,
     invert: bool,
     imgs: Vec<egui::Image<'static>>,
     c_imgs: Vec<egui::ColorImage>,
-    columns: usize,
-    rows: usize,
-    start_page: usize,
-    end_page: Option<usize>,
     mirrored: bool,
     rotation: u32,
-    layout_type: LayoutType,
     custom_layout: LayoutT,
-
     current_layout: LayoutT,
     max_w: f32,
     max_h: f32,
     num_cols: usize,
     num_rows: usize,
+
 }
 
 impl Default for Canvas {
     fn default() -> Self {
         Self {
             canvas_type: CanvasType::Preview,
+            pdf_layout: Default::default(),
             pdf: None,
             scale_factor: 1.0,
             min_line_width: 0,
             invert: false,
             imgs: Vec::new(),
             c_imgs: Vec::new(),
-            columns: 1,
-            rows: 1,
-            start_page: 1,
-            end_page: None,
             mirrored: false,
             rotation: 0,
-            layout_type: LayoutType::Columns,
             custom_layout: vec![],
 
             current_layout: vec![],
@@ -74,9 +60,10 @@ impl Default for Canvas {
 }
 
 impl Canvas {
-    pub fn new(canvas_type: CanvasType) -> Self {
+    pub fn new(canvas_type: CanvasType, pdf_layout: Arc<Mutex<PdfLayout>>) -> Self {
         Self {
             canvas_type,
+            pdf_layout,
             ..Default::default()
         }
     }
@@ -112,31 +99,13 @@ impl Canvas {
                 .zoom_range(egui::Rangef::point(self.scale_factor)),
          //       .max_inner_size(egui::Vec2::new(w, h)),
         };
+
+        self.create_layout();
         scene.show(ui, scene_rect, |ui| {
             if self.pdf.is_some() {
                 self.layout_images(ui, false);
             }
         });
-    }
-
-    pub fn set_layout_type(&mut self, layout_type: LayoutType) {
-        self.layout_type = layout_type;
-    }
-
-    pub fn set_start_page(&mut self, start_page: usize) {
-        self.start_page = start_page;
-    }
-
-    pub fn set_end_page(&mut self, end_page: usize) {
-        self.end_page = Some(end_page);
-    }
-
-    pub fn set_rows(&mut self, rows: usize) {
-        self.rows = rows;
-    }
-
-    pub fn set_columns(&mut self, columns: usize) {
-        self.columns = columns;
     }
 
     pub fn set_invert(&mut self, invert: bool) {
@@ -159,30 +128,29 @@ impl Canvas {
 
     pub fn redraw(&self, resize: bool) {
         // TODO create images
+        println!("TODO");
+        if resize {
+            println!("TODO resize");
+        }
         // TODO layout images(resize)
     }
 
-    fn get_end_page(&self) -> usize {
-        if let Some(e) = self.end_page { 
-            e
-        } else {
-            if let Some(p) = &self.pdf {
-                p.page_count()
-            }
-            else {
-                1
-            }
+    pub fn end_page(&self) -> usize {
+        if let Some(p) = &self.pdf {
+            p.page_count()
+        }
+        else {
+            1
         }
     }
 
-    fn create_column_layout(&self) -> LayoutT {
-
-        let start = self.start_page - 1;
-        let end = self.get_end_page() - 1;
+    fn create_column_layout(&self, start_page: usize, end_page: usize, columns: usize ) -> LayoutT {
+        let start = start_page - 1;
+        let end = end_page - 1;
         let mut layout: LayoutT = vec![vec![]];
         let mut j = 0;
         for p in start..=end {
-            if layout[j].len() == self.columns {
+            if layout[j].len() == columns {
                 layout.push(vec![]);
                 j += 1;
             }
@@ -191,16 +159,16 @@ impl Canvas {
         return layout;
     }
 
-    fn create_row_layout(&self) -> LayoutT {
-        let start = self.start_page - 1;
-        let end = self.get_end_page() - 1;
+    fn create_row_layout(&self, start_page: usize, end_page: usize, rows: usize) -> LayoutT {
+        let start = start_page - 1;
+        let end = end_page - 1;
         let mut layout: LayoutT = vec![];
-        for r in 0..self.rows {
+        for _r in 0..rows {
             layout.push(vec![]);
         }
         let mut r = 0;
         for p in start..=end {
-            if r == self.rows {
+            if r == rows {
                 r = 0;
             }
             layout[r].push(Some(p));
@@ -216,10 +184,20 @@ impl Canvas {
             self.num_rows = 0;
             return
         }
+
+        let pdf_layout = self.pdf_layout.lock().unwrap();
         // TODO allow drag?
-        let current_layout = match self.layout_type {
-            LayoutType::Columns => self.create_column_layout(),
-            LayoutType::Rows => self.create_row_layout(),
+        let current_layout = match pdf_layout.layout_type {
+            LayoutType::Columns => self.create_column_layout(
+                pdf_layout.get_start_page(), 
+                pdf_layout.get_end_page(),
+                pdf_layout.get_columns(),
+            ),
+            LayoutType::Rows => self.create_row_layout(
+                pdf_layout.get_start_page(), 
+                pdf_layout.get_end_page(),
+                pdf_layout.get_rows(),
+            ),
             LayoutType::Custom => self.custom_layout.clone(),
         };
 
@@ -237,8 +215,8 @@ impl Canvas {
             cropboxes = p.get_cropboxes().clone();
         }
 
-        for (r, col) in current_layout.iter().enumerate() {
-            for (c, v) in col.iter().enumerate() {
+        for (_r, col) in current_layout.iter().enumerate() {
+            for (_c, v) in col.iter().enumerate() {
                 if let Some(v) = v {
                     //let cbox = &self.pdf.get_cropboxes()[*v];
                     let cbox = cropboxes[*v as usize];
@@ -279,6 +257,9 @@ impl Canvas {
 
                 }
             }
+        }
+        if resize {
+            println!("TODO resize");
         }
     }
 }
