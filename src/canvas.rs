@@ -9,6 +9,8 @@ use display_info::DisplayInfo;
 
 type LayoutT = Vec<Vec<Option<usize>>>;
 
+const MAX_TEXTURE_SIZE : f32 = 16384.0;
+
 
 #[derive(Debug, Clone, Copy)]
 pub enum CanvasType {
@@ -81,6 +83,8 @@ pub struct Canvas {
     pub connected_scene_rect: Option<egui::Rect>,
     connected_scene_rotation: Rotation,
     show_projection_handle: bool,
+    display_info: Option<DisplayInfo>, 
+    config: Settings,
 }
 
 impl Default for Canvas {
@@ -90,7 +94,7 @@ impl Default for Canvas {
             pdf_layout: Default::default(),
             pdf: None,
             scale_factor: 1.0,
-            min_line_width: 0.0,
+            min_line_width: 1.0,
             invert: false,
             c_imgs: Vec::new(),
             mirrored: false,
@@ -104,17 +108,25 @@ impl Default for Canvas {
             connected_scene_rect: None,
             connected_scene_rotation: Rotation::R0,
             show_projection_handle: true,
+            display_info: None,
+            config: Settings::default(),
         }
     }
 }
 
 impl Canvas {
-    pub fn new(canvas_type: CanvasType, pdf_layout: Arc<Mutex<PdfLayout>>) -> Self {
+    pub fn new(canvas_type: CanvasType, pdf_layout: Arc<Mutex<PdfLayout>>, config: Settings) -> Self {
         Self {
             canvas_type,
             pdf_layout,
+            config,
             ..Default::default()
         }
+    }
+
+    pub fn set_display_info(&mut self, display_info: Option<DisplayInfo>) {
+        self.display_info = display_info;
+        self.scale_factor = self.calc_scale_factor();
     }
 
     pub fn connect_scene_rect(&mut self, rect: Option<egui::Rect>, rotation: Rotation) {
@@ -125,23 +137,28 @@ impl Canvas {
     pub fn set_pdf(
         &mut self, 
         pdf: Option<Arc<Mutex<Pdf>>>, 
-        display_info: Option<&DisplayInfo>, 
-        config: Settings
     ) {
         self.pdf = pdf;
-        self.recreate(display_info, config);
+        self.scale_factor = self.calc_scale_factor();
+        self.recreate();
     }
 
-    pub fn recreate(&mut self, display_info: Option<&DisplayInfo>, config: Settings) {
+    pub fn recreate(&mut self) {
         if let Some(p) = &self.pdf {
+            /*
             let mut line_width = self.min_line_width; 
+            println!("--");
+            println!("{line_width}");
             line_width = line_width.max(self.scale_factor);
-            if display_info.is_some() {
-                let sf = self.calc_real_scale_factor(display_info, config);
+            println!("{line_width}");
+            if self.display_info.is_some() {
+                let sf = self.calc_real_scale_factor();
                 line_width = line_width / sf;
                 line_width = line_width.max(self.scale_factor);
             }
-            (self.c_imgs, self.scale_factor) = p.lock().unwrap().create_images(Some(2.0), self.invert, line_width);
+            println!("{line_width}");
+            */
+            self.c_imgs = p.lock().unwrap().create_images(self.scale_factor, self.invert, self.min_line_width);
         }
         self.create_layout();
     }
@@ -181,31 +198,54 @@ impl Canvas {
         self.to_rotated_pos(pos, rotation.backwards())
     }
 
-    pub fn calc_real_scale_factor(&self, display_info: Option<&DisplayInfo>, config: Settings) -> f32{
-        if !display_info.is_some() {
-            return 1.0;
+    pub fn calc_scale_factor(&self) -> f32 {
+        match self.canvas_type {
+            CanvasType::Projection => self.calc_real_scale_factor(),
+            CanvasType::Preview => {
+                let sf = 2.0;
+                if let Some(pdf) = &self.pdf {
+                    let bounds = pdf.lock().unwrap().get_doc().load_page(0).unwrap().bounds().unwrap();
+                    let d = bounds.height().max(bounds.width());
+                    // max texture size
+                    if d * sf < MAX_TEXTURE_SIZE {
+                        return sf;
+                    }
+                    else {
+                        return 1.0;
+                    }
+                }
+                else {
+                    return 1.0;
+                }
+            }
         }
-        let di = display_info.unwrap();
+    }
+
+    pub fn calc_real_scale_factor(&self) -> f32{
+        if !self.display_info.is_some() {
+            return 0.001;
+        }
+        let di = self.display_info.clone().unwrap();
         let pdfdpi = 72.0;
         let pdfdpm = pdfdpi * 1000.0 / 25.4;
-        let projection_width = match config.calibration.unit {
-            CalibrationUnit::Mms => config.calibration.width_mm as f32 / 1000.0,
-            CalibrationUnit::Inches => config.calibration.width_in_n as f32 + (config.calibration.width_in_p as f32 / 8.0) * 25.4 / 1000.0,
+        let projection_width = match self.config.calibration.unit {
+            CalibrationUnit::Mms => self.config.calibration.width_mm as f32 / 1000.0,
+            CalibrationUnit::Inches => self.config.calibration.width_in_n as f32 + (self.config.calibration.width_in_p as f32 / 8.0) * 25.4 / 1000.0,
         };
         let devicedpm = di.width as f32 / projection_width;
         let sf = devicedpm / pdfdpm; // / self.scale_factor;
         return sf;
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<egui::TextureHandle>, display_info: Option<&DisplayInfo>, config: Settings) {
+    pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<egui::TextureHandle>) {
        // DisplayInfo { id: 4, name: "Display 4", friendly_name: "Apple TV (AirPlay)", raw_handle: 4, x: 1728, y: 397, width: 1280, height: 720, width_mm: 451, height_mm: 253, rotation: 0.0, scale_factor: 1.0, frequency: 60.0, is_primary: false, is_builtin: false }
-
+       
 
         let scene = match self.canvas_type {
             CanvasType::Preview => Scene::new()
-                .zoom_range(egui::Rangef::new(0.0, 1000.0)),
+                .zoom_range(egui::Rangef::new(0.01, 1000.0)),
             CanvasType::Projection => {
-                let sf = self.calc_real_scale_factor(display_info, config);
+                let sf = self.calc_real_scale_factor();
 
                 Scene::new()
                     .zoom_range(egui::Rangef::point(sf))
@@ -523,7 +563,8 @@ impl Canvas {
         ui.add(egui::Checkbox::new(&mut canvas.invert, "Invert"));
         if before_invert != canvas.invert {
             if let Some(pdf) = &canvas.pdf {
-                pdf.lock().unwrap().set_needs_update(true);
+                println!("invert");
+                pdf.lock().unwrap().projected_needs_update = true;
             }
         }
     }
@@ -533,7 +574,7 @@ impl Canvas {
         ui.add(egui::Checkbox::new(&mut canvas.mirrored, "Mirrored"));
         if before_mirrored != canvas.mirrored {
             if let Some(pdf) = &canvas.pdf {
-                pdf.lock().unwrap().set_needs_update(true);
+                pdf.lock().unwrap().projected_needs_update = true;
             }
         }
     }
@@ -544,7 +585,7 @@ impl Canvas {
         ui.add(egui::DragValue::new(&mut canvas.min_line_width).speed(1.0).range(1..=30));
         if before_mlw != canvas.min_line_width {
             if let Some(pdf) = &canvas.pdf {
-                pdf.lock().unwrap().set_needs_update(true);
+                pdf.lock().unwrap().projected_needs_update = true;
             }
         }
     }

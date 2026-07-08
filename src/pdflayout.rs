@@ -65,8 +65,8 @@ impl PdfLayout {
     pub fn set_pdf(&mut self, pdf: Option<Arc<Mutex<Pdf>>>) {
         self.pdf = pdf;
         if let Some(p) = self.pdf.clone() {
-            let scale = if p.lock().unwrap().is_large_page() { Some(0.025) } else { Some(0.1) };
-            (self.c_imgs, _) = p.lock().unwrap().create_images(scale, false, 1.0);
+            let scale = if p.lock().unwrap().is_large_page() { 0.025 } else { 0.1 };
+            self.c_imgs = p.lock().unwrap().create_images(scale, false, 1.0);
         }
         else {
             self.c_imgs = Vec::new();

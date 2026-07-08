@@ -50,7 +50,9 @@ pub struct Pdf {
     trim_unit: TrimUnit,
     display_lists: Vec<DisplayList>,
     cropboxes: Vec<mupdf::Rect>,
-    pub needs_update: bool,
+    pub preview_needs_update: bool,
+    pub projected_needs_update: bool,
+    pub layout_needs_update: bool,
 }
 
 
@@ -63,7 +65,9 @@ impl Pdf {
             trim_unit,
             display_lists,
             cropboxes,
-            needs_update: false,
+            preview_needs_update: false,
+            projected_needs_update: false,
+            layout_needs_update: false,
         }
     }
 
@@ -71,12 +75,10 @@ impl Pdf {
         return &self.doc;
     }
 
-    pub fn get_needs_update(&self) -> bool {
-        return self.needs_update;
-    }
-
-    pub fn set_needs_update(&mut self, needs_update: bool) {
-        self.needs_update = needs_update;
+    pub fn set_all_needs_update(&mut self, needs_update: bool) {
+        self.preview_needs_update = needs_update;
+        self.projected_needs_update = needs_update;
+        self.layout_needs_update = needs_update;
         if needs_update {
             self.redraw();
         }
@@ -120,25 +122,17 @@ impl Pdf {
         self.trim_unit = trim_unit;
     }
 
-    pub fn create_images(&self, scale_factor: Option<f32>, invert: bool, min_line_width: f32) -> (Vec<egui::ColorImage>, f32) {
-        let mut sf = scale_factor.unwrap_or_else(|| 1.0);
-
-        if sf > 1.0 && self.display_lists.len() > 0 {
-            let size = self.display_lists[0].bounds();
-            if (size.width() * sf) > 16384.0 || (size.height() * sf) > 16384.0 {
-                sf = 1.0;
-            }
-        }
+    pub fn create_images(&self, scale_factor: f32, invert: bool, min_line_width: f32) -> Vec<egui::ColorImage> {
 
         let mut matrix: Matrix = Matrix::IDENTITY;
-        matrix.scale(sf, sf);
+        matrix.scale(scale_factor, scale_factor);
         let c_imgs: Vec<egui::ColorImage> = (&self.display_lists).into_par_iter()
             .map(|display_list| {
                 let mut ctx = Context::get();
                 ctx.set_graphics_min_line_width(min_line_width);
-                if min_line_width.fract() != 0.0 {
-                    ctx.set_aa_level(0);
-                }
+                //if min_line_width.fract() != 0.0 {
+                //    ctx.set_aa_level(0);
+                //}
                 let mut pixmap = display_list.to_pixmap(&matrix, &Colorspace::device_rgb(), false).unwrap();
                 if invert {
                     let _ = pixmap.invert();
@@ -149,18 +143,8 @@ impl Pdf {
                 let img = egui::ColorImage::from_rgb([width as usize, height as usize], samples);
                 return img
             }).collect();
-        return (c_imgs, sf);
+        return c_imgs;
     }
-
-    /*
-    pub fn set_pdf(&mut self, path: String) {
-        let (doc, path, cropboxes, display_lists) = Self::_set_pdf(path, self.trim_unit, self.trims);
-        self.doc = doc;
-        self.path = path;
-        self.display_lists = display_lists;
-        self.cropboxes = cropboxes;
-    }
-    */
 
     pub fn _set_pdf(path: String, trim_unit: TrimUnit, trims: Trims) -> (PdfDocument, Vec<mupdf::Rect>, Vec<DisplayList>) {
         let doc = PdfDocument::open(&path).unwrap();
@@ -228,8 +212,7 @@ impl Pdf {
                 .num_columns(2)
                 .spacing([20.0, 4.0])
                 .show(ui, |ui| {
-                    ui.end_row();
-                    ui.label("");
+                    Pdf::right_label(ui, "Units");
                     egui::ComboBox::from_id_salt("pdf_trims")
                         .selected_text(pdf.trim_unit.to_string())
                         .show_ui(ui, |ui| {
@@ -256,7 +239,7 @@ impl Pdf {
                 });
         });
         if (before_trim_unit != pdf.trim_unit) || (before_trims != pdf.trims) {
-            pdf.set_needs_update(true);
+            pdf.set_all_needs_update(true);
         }
     }
 
@@ -285,7 +268,7 @@ impl Pdf {
         });
         if before_layers != layers {
             doc.set_layer_ui_configs(layers);
-            pdf.set_needs_update(true);
+            pdf.set_all_needs_update(true);
         }
 
     }
