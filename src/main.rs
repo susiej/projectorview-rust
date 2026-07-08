@@ -60,6 +60,7 @@ struct ProjectorView {
     projected_scene_rect: Rect,
 	last_size: Option<Rect>,
     config: Settings,
+    filename: Option<String>,
     pdf_layout: Arc<Mutex<PdfLayout>>,
 }
 
@@ -76,6 +77,7 @@ impl ProjectorView {
             projected_scene_rect: Rect::ZERO,
             last_size: None,
             config,
+            filename: None,
             pdf_layout,
         }
     }
@@ -112,6 +114,27 @@ impl eframe::App for ProjectorView {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
 
         self.check_resizing(ctx);
+        if self.pdf_layout.lock().unwrap().get_needs_update() {
+            self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
+            if let Some(proj_canvas) = &mut self.projected_canvas {
+                self.projected_scene_rect = proj_canvas.calc_scene_rect();
+            }
+            self.pdf_layout.lock().unwrap().set_needs_update(false);
+
+            if let Some(filename) = self.filename.clone() {
+                let pdf_layout = self.pdf_layout.lock().unwrap();
+                let layout_config = LayoutConfig{
+                    start_page: pdf_layout.get_start_page(),
+                    end_page: pdf_layout.get_end_page(),
+                    columns: pdf_layout.get_columns(),
+                    rows: pdf_layout.get_rows(),
+                    custom_layout: pdf_layout.get_custom_layout(),
+                };
+                self.config.layouts.insert(filename, layout_config);
+                let _ = confy::store("ProjectorView", None, &self.config);
+                drop(pdf_layout);
+            }
+        }
 
         egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -121,13 +144,24 @@ impl eframe::App for ProjectorView {
                                 .add_filter("Text Files", &["pdf"]).pick_file() {
                             println!("Selected file: {:?}", path_buf);
                             if let Some(path) = path_buf.to_str() {
+                                self.filename = Some(path.to_string());
                                 let pdf = Pdf::new(path.to_string());
                                 self.pdf = Some(Arc::new(pdf));
                                 let num_pages = self.pdf.as_ref().unwrap().page_count();
 
+
                                 let _ = &self.pdf_layout.lock().unwrap().set_num_pages(num_pages);
                                 let _ = &self.pdf_layout.lock().unwrap().set_pdf(self.pdf.clone());
                                 self.preview_canvas.set_pdf(self.pdf.clone());
+                                if let Some(layout_config) = self.config.layouts.get(path) {
+                                    let mut pdf_layout = self.pdf_layout.lock().unwrap();
+                                    pdf_layout.set_start_page(layout_config.start_page);
+                                    pdf_layout.set_end_page(layout_config.end_page);
+                                    pdf_layout.set_columns(layout_config.columns);
+                                    pdf_layout.set_rows(layout_config.rows);
+                                    pdf_layout.set_custom_layout(layout_config.custom_layout.clone());
+                                    drop(pdf_layout);
+                                }
                                 self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
                             }
                         }

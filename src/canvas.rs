@@ -26,7 +26,6 @@ pub struct Canvas {
     c_imgs: Vec<egui::ColorImage>,
     mirrored: bool,
     rotation: u32,
-    custom_layout: LayoutT,
     current_layout: LayoutT,
     max_w: f32,
     max_h: f32,
@@ -48,7 +47,6 @@ impl Default for Canvas {
             c_imgs: Vec::new(),
             mirrored: false,
             rotation: 0,
-            custom_layout: vec![],
 
             current_layout: vec![],
             max_w: 0.0,
@@ -81,7 +79,8 @@ impl Canvas {
         self.create_layout();
     }
 
-    pub fn calc_scene_rect(&self) -> Rect {
+    pub fn calc_scene_rect(&mut self) -> Rect {
+        self.create_layout();
         let w = self.num_cols as f32 * self.max_w;
         let h = self.num_rows as f32 * self.max_h;
 
@@ -198,7 +197,7 @@ impl Canvas {
                 pdf_layout.get_end_page(),
                 pdf_layout.get_rows(),
             ),
-            LayoutType::Custom => self.custom_layout.clone(),
+            LayoutType::Custom => pdf_layout.get_custom_layout(),
         };
 
         let mut max_w: f32 = 0.0;

@@ -21,6 +21,7 @@ pub struct PdfLayout {
     custom_layout_open: bool,
     pdf: Option<Arc<Pdf>>,
     c_imgs: Vec<egui::ColorImage>,
+    pub needs_update: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Copy)]
@@ -48,6 +49,7 @@ impl PdfLayout {
             custom_layout_open: false,
             pdf: None,
             c_imgs: Vec::new(),
+            needs_update: false,
 		}
     }
 
@@ -59,6 +61,18 @@ impl PdfLayout {
         else {
             self.c_imgs = Vec::new();
         }
+    }
+
+    pub fn get_needs_update(&self) -> bool {
+        return self.needs_update;
+    }
+
+    pub fn set_needs_update(&mut self, needs_update: bool) {
+        self.needs_update = needs_update;
+    }
+
+    pub fn get_custom_layout(&self) -> LayoutT {
+        return self.custom_layout.clone();
     }
 
     pub fn set_num_pages(&mut self, num_pages: usize) {
@@ -74,6 +88,10 @@ impl PdfLayout {
         self.end_page.min(self.num_pages).max(1)
     }
 
+    pub fn set_start_page(&mut self, start_page: usize) {
+        self.start_page = start_page;
+    }
+
     pub fn get_start_page(&self) -> usize {
         self.start_page.max(1)
     }
@@ -86,6 +104,18 @@ impl PdfLayout {
         self.rows.max(0)
     }
 
+    pub fn set_columns(&mut self, columns: usize) {
+        self.columns = columns;
+    }
+
+    pub fn set_rows(&mut self, rows: usize) {
+        self.rows = rows;
+    }
+
+    pub fn set_custom_layout(&mut self, custom_layout: LayoutT) {
+        self.custom_layout = custom_layout;
+    }
+
     pub fn ui_pdf_layout(ui: &mut Ui, pdf_layout: &mut PdfLayout) {
         ui.group(|ui| {
             egui::Grid::new("my_grid")
@@ -93,6 +123,7 @@ impl PdfLayout {
                 .spacing([40.0, 4.0])
                 .striped(true)
                 .show(ui, |ui| {
+                    let before_type = pdf_layout.layout_type;
                     ui.label("Layout");
                     egui::ComboBox::from_label("")
                         .selected_text(format!("{:?}", pdf_layout.layout_type))
@@ -103,8 +134,13 @@ impl PdfLayout {
 
                     });
                     ui.end_row();
+
                     let num_pages = pdf_layout.num_pages;
                     let end_text = format!("End page (max: {})", num_pages);
+                    let before_start_page = pdf_layout.start_page;
+                    let before_end_page = pdf_layout.end_page;
+                    let before_columns = pdf_layout.columns;
+                    let before_rows = pdf_layout.rows;
                     match pdf_layout.layout_type {
                         LayoutType::Columns => {
                             ui.label("Start page");
@@ -136,9 +172,13 @@ impl PdfLayout {
                         LayoutType::Custom => {
                             if ui.button("Customise").clicked() {
                                 pdf_layout.custom_layout_open = true;
+                                pdf_layout.needs_update = true;
                             }
                         },
 
+                    }
+                    if before_rows != pdf_layout.rows || before_columns != pdf_layout.columns || before_start_page != pdf_layout.start_page || before_end_page != pdf_layout.end_page {
+                        pdf_layout.needs_update = true;
                     }
                 }
             );
@@ -153,8 +193,11 @@ impl PdfLayout {
                 let mut current_rows = rows;
                 ui.heading("Custom Layout");
                 ui.set_width(1000.0);
-                ui.horizontal(|ui| {
+                ui.set_height(500.0);
+                ui.add_space(30.0);
+                ui.horizontal_top(|ui| {
                     ui.group(|ui| {
+                        ui.set_min_height(450.0);
                         ui.vertical(|ui| {
                             egui::Grid::new("col_row_grid")
                                 .num_columns(2)
@@ -170,6 +213,7 @@ impl PdfLayout {
                                 });
 
 								if pdf_layout.c_imgs.len() > 0 {
+                                    ui.add_space(20.0);
 									egui::ScrollArea::vertical()
 										.auto_shrink([true, false]) // Keeps scroll area from shrinking to content
 										.show(ui, |ui| {
@@ -193,9 +237,11 @@ impl PdfLayout {
 
 											}
 										});
+                                    ui.add_space(20.0);
 								}
                             if ui.button("Close").clicked() {
                                 pdf_layout.custom_layout_open = false;
+                                pdf_layout.needs_update = true;
                             };
                         });
                     });
@@ -204,27 +250,35 @@ impl PdfLayout {
                             egui::Grid::new("layout_grid").show(ui, |ui| {
                                 for (r, row) in pdf_layout.custom_layout.iter_mut().enumerate() {
                                     for (c, v) in row.iter_mut().enumerate() {
-                                        let mut colour = egui::Color32::BLACK;
                                         let mut c_img = pdf_layout.c_imgs[0].clone();
                                         if let Some(i) = v {
-                                            colour = egui::Color32::WHITE;
                                             c_img = pdf_layout.c_imgs[*i as usize].clone();
                                         }
                                         let texture: egui::TextureHandle = ui.ctx().load_texture("page", c_img, Default::default());
                                         let size = texture.size_vec2();
-										let frame = egui::Frame::NONE
-				                            .fill(colour);
+										let frame = egui::Frame::NONE;
 
                                         let (_, payload): (_, Option<Arc<usize>>) = ui.dnd_drop_zone(frame, |ui| {
                                             if v.is_some() {
                                                 let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
                                                 let resp = ui.add(
-                                                    egui::Image::new(sized_texture)
+                                                    egui::Image::new(sized_texture).sense(egui::Sense::click())
                                                 );
+
                                                 if let Some(i) = v {
-                                                    ui.allocate_ui_at_rect(resp.rect, |ui| {
+                                                    let ub = egui::UiBuilder::default().max_rect(resp.rect);
+                                                    ui.scope_builder(ub.clone(), |ui| {
                                                         ui.centered_and_justified(|ui| {
                                                             ui.label(egui::RichText::new(format!("{}", *i + 1)).size(30.0).color(egui::Color32::WHITE));
+                                                        });
+                                                    });
+                                                    ui.scope_builder(ub.clone(), |ui| {
+                                                        ui.horizontal_top(|ui| {
+                                                        if ui.add(egui::Button::new("x")
+                                                            .fill(egui::Color32::BLACK))
+                                                            .clicked() {
+                                                            *v = None;
+                                                        }
                                                         });
                                                     });
                                                 }
@@ -235,6 +289,7 @@ impl PdfLayout {
                                                 ui.set_max_size(size);
                                             }
                                         });
+                                        
 
                                         if let Some(payload) = payload {
                                             *v = Some((*payload).clone());
