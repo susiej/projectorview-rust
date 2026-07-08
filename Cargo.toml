@@ -1,0 +1,16 @@
+[package]
+name = "projectorview-rust"
+authors = ["Susie Johnston <susie@ucc.asn.au>"]
+license = "MIT"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+
+[dependencies]
+eframe = { version = "0.33.3", features = ["default"] }
+egui = "0.33.3"
+egui_extras = { version = "0.33.3", features = ["default", "image", "svg"] }
+egui_file = "0.25.0"
+env_logger = "0.11.9"
+mupdf = { version = "0.6.0", features = ["svg"] }
+rfd = "0.17.2"
