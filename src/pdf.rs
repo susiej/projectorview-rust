@@ -120,28 +120,36 @@ impl Pdf {
         self.trim_unit = trim_unit;
     }
 
-    pub fn create_images(&self, scale_factor: Option<f32>, invert: bool, min_line_width: f32) -> Vec<egui::ColorImage> {
+    pub fn create_images(&self, scale_factor: Option<f32>, invert: bool, min_line_width: f32) -> (Vec<egui::ColorImage>, f32) {
+        let mut sf = scale_factor.unwrap_or_else(|| 1.0);
+
+        if sf > 1.0 && self.display_lists.len() > 0 {
+            let size = self.display_lists[0].bounds();
+            if (size.width() * sf) > 16384.0 || (size.height() * sf) > 16384.0 {
+                sf = 1.0;
+            }
+        }
 
         let mut matrix: Matrix = Matrix::IDENTITY;
-        if let Some(s) = scale_factor {
-            matrix.scale(s, s);
-        }
+        matrix.scale(sf, sf);
         let c_imgs: Vec<egui::ColorImage> = (&self.display_lists).into_par_iter()
             .map(|display_list| {
                 let mut ctx = Context::get();
                 ctx.set_graphics_min_line_width(min_line_width);
+                if min_line_width.fract() != 0.0 {
+                    ctx.set_aa_level(0);
+                }
                 let mut pixmap = display_list.to_pixmap(&matrix, &Colorspace::device_rgb(), false).unwrap();
                 if invert {
                     let _ = pixmap.invert();
                 }
-                //let start_inner = Instant::now();
                 let width = pixmap.width();
                 let height = pixmap.height();
                 let samples = pixmap.samples();
                 let img = egui::ColorImage::from_rgb([width as usize, height as usize], samples);
                 return img
             }).collect();
-        return c_imgs;
+        return (c_imgs, sf);
     }
 
     /*
@@ -195,6 +203,7 @@ impl Pdf {
     pub fn ui_pdf_trims(ui: &mut Ui, pdf: &mut Pdf) {
         let before_trim_unit = pdf.trim_unit;
         let before_trims = pdf.trims;
+        ui.heading("Trims");
         ui.group(|ui| {
             ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
             let speed = match pdf.trim_unit {
@@ -205,9 +214,7 @@ impl Pdf {
             egui::Grid::new("trim_grid")
                 .num_columns(2)
                 .spacing([20.0, 4.0])
-                .striped(true)
                 .show(ui, |ui| {
-                    ui.label("Trims");
                     ui.end_row();
                     ui.label("");
                     egui::ComboBox::from_id_salt("pdf_trims")
@@ -244,26 +251,24 @@ impl Pdf {
         let doc = pdf.get_doc();
         let mut layers = doc.layer_ui_configs();
         let before_layers = layers.clone();
+        ui.heading("Layers");
         ui.group(|ui| {
             ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
             egui::Grid::new("layer_grid")
                .num_columns(2)
                .spacing([20.0, 4.0])
-               .striped(true)
                .show(ui, |ui| {
-                   ui.label("Layers");
-                   ui.end_row();
-                   for (i, layer) in layers.clone().into_iter().enumerate() {
-                       if !layer.locked {
-                           ui.add(egui::Checkbox::new(&mut layers[i].selected, layer.text));
-                       }
-                       else {
-                           ui.add(egui::Label::new(layer.text));
-                           ui.add(egui::Label::new("(locked)"));
-                       }
-                       ui.end_row();
-                   }
-               });
+                    for (i, layer) in layers.clone().into_iter().enumerate() {
+                        if !layer.locked {
+                            ui.add(egui::Checkbox::new(&mut layers[i].selected, layer.text));
+                        }
+                        else {
+                            ui.add(egui::Label::new(layer.text));
+                            ui.add(egui::Label::new("(locked)"));
+                        }
+                        ui.end_row();
+                    }
+                });
         });
         if before_layers != layers {
             doc.set_layer_ui_configs(layers);

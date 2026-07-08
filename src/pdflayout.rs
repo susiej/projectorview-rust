@@ -65,7 +65,7 @@ impl PdfLayout {
     pub fn set_pdf(&mut self, pdf: Option<Arc<Mutex<Pdf>>>) {
         self.pdf = pdf;
         if let Some(p) = self.pdf.clone() {
-            self.c_imgs = p.lock().unwrap().create_images(Some(0.1), false, 1.0);
+            (self.c_imgs, _) = p.lock().unwrap().create_images(Some(0.1), false, 1.0);
         }
         else {
             self.c_imgs = Vec::new();
@@ -151,6 +151,7 @@ impl PdfLayout {
     }
 
     pub fn ui_pdf_layout(ui: &mut Ui, pdf_layout: &mut PdfLayout, textures: &Vec<egui::TextureHandle>) {
+        ui.heading("Layout");
         ui.group(|ui| {
             ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
             egui::Grid::new("layout_grid")
@@ -159,7 +160,6 @@ impl PdfLayout {
                 .striped(true)
                 .show(ui, |ui| {
                     let before_type = pdf_layout.layout_type;
-                    ui.label("Layout");
                     egui::ComboBox::from_id_salt("pdf_layout_type")
                         .selected_text(format!("{:?}", pdf_layout.layout_type))
                         .show_ui(ui, |ui| {

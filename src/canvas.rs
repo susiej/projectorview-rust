@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 
 use crate::*;
+use display_info::DisplayInfo;
 
 type LayoutT = Vec<Vec<Option<usize>>>;
 
@@ -121,17 +122,30 @@ impl Canvas {
         self.connected_scene_rotation = rotation;
     }
 
-    pub fn set_pdf(&mut self, pdf: Option<Arc<Mutex<Pdf>>>) {
+    pub fn set_pdf(
+        &mut self, 
+        pdf: Option<Arc<Mutex<Pdf>>>, 
+        display_info: Option<&DisplayInfo>, 
+        config: Settings
+    ) {
         self.pdf = pdf;
-        self.recreate();
+        self.recreate(display_info, config);
     }
 
-    pub fn recreate(&mut self) {
+    pub fn recreate(&mut self, display_info: Option<&DisplayInfo>, config: Settings) {
         if let Some(p) = &self.pdf {
-            self.c_imgs = p.lock().unwrap().create_images(Some(2.0), self.invert, self.min_line_width);
+            let mut line_width = self.min_line_width; 
+            line_width = line_width.max(self.scale_factor);
+            if display_info.is_some() {
+                let sf = self.calc_real_scale_factor(display_info, config);
+                line_width = line_width / sf;
+                line_width = line_width.max(self.scale_factor);
+            }
+            (self.c_imgs, self.scale_factor) = p.lock().unwrap().create_images(Some(2.0), self.invert, line_width);
         }
         self.create_layout();
     }
+
 
     pub fn calc_scene_rect(&mut self) -> Rect {
         self.create_layout();
@@ -167,13 +181,35 @@ impl Canvas {
         self.to_rotated_pos(pos, rotation.backwards())
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<egui::TextureHandle>) {
+    pub fn calc_real_scale_factor(&self, display_info: Option<&DisplayInfo>, config: Settings) -> f32{
+        if !display_info.is_some() {
+            return 1.0;
+        }
+        let di = display_info.unwrap();
+        let pdfdpi = 72.0;
+        let pdfdpm = pdfdpi * 1000.0 / 25.4;
+        let projection_width = match config.calibration.unit {
+            CalibrationUnit::Mms => config.calibration.width_mm as f32 / 1000.0,
+            CalibrationUnit::Inches => config.calibration.width_in_n as f32 + (config.calibration.width_in_p as f32 / 8.0) * 25.4 / 1000.0,
+        };
+        let devicedpm = di.width as f32 / projection_width;
+        let sf = devicedpm / pdfdpm; // / self.scale_factor;
+        return sf;
+    }
+
+    pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<egui::TextureHandle>, display_info: Option<&DisplayInfo>, config: Settings) {
+       // DisplayInfo { id: 4, name: "Display 4", friendly_name: "Apple TV (AirPlay)", raw_handle: 4, x: 1728, y: 397, width: 1280, height: 720, width_mm: 451, height_mm: 253, rotation: 0.0, scale_factor: 1.0, frequency: 60.0, is_primary: false, is_builtin: false }
+
 
         let scene = match self.canvas_type {
             CanvasType::Preview => Scene::new()
                 .zoom_range(egui::Rangef::new(0.0, 1000.0)),
-            CanvasType::Projection => Scene::new()
-                .zoom_range(egui::Rangef::point(self.scale_factor)),
+            CanvasType::Projection => {
+                let sf = self.calc_real_scale_factor(display_info, config);
+
+                Scene::new()
+                    .zoom_range(egui::Rangef::point(sf))
+                },
         };
         let s = scene_rect.size();
         let a = ui.available_size();

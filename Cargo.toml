@@ -10,10 +10,12 @@ rust-version = "1.92"
 anyhow = "1.0.102"
 argh = "0.1.19"
 confy = { version = "2.0.0", features = ["yaml_conf"], default-features = false }
+display-info = "0.5.9"
 eframe = { version = "0.33.3", features = ["default"] }
 egui = { version = "0.33.3", features = ["rayon"] }
 egui_extras = { version = "0.33.3", features = ["default", "image", "svg", "svg_text"] }
 egui_file = "0.25.0"
+emath = "0.34.1"
 env_logger = "0.11.9"
 mupdf = { version = "0.6.0", path = "../mupdf-rs" }
 rayon = "1.11.0"

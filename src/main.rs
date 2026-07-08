@@ -20,6 +20,7 @@ use mupdf::pixmap::Pixmap;
 use mupdf::matrix::Matrix;
 use std::time::{Duration, Instant};
 use argh::FromArgs;
+use display_info::DisplayInfo;
 
 mod pdf;
 use pdf::*;
@@ -80,7 +81,7 @@ struct ProjectorView {
     filehash: Option<String>,
     pdf_layout: Arc<Mutex<PdfLayout>>,
     calibrate_open: bool,
-    projection_open: bool,
+    projection_screen: Option<usize>,
     preview_textures: Vec<egui::TextureHandle>,
     projected_textures: Vec<egui::TextureHandle>,
     layout_textures: Vec<egui::TextureHandle>,
@@ -103,7 +104,7 @@ impl ProjectorView {
             filehash: None,
             pdf_layout,
             calibrate_open: false,
-            projection_open: true,
+            projection_screen: None,
             preview_textures: Vec::new(),
             projected_textures: Vec::new(),
             layout_textures: Vec::new(),
@@ -130,9 +131,13 @@ impl ProjectorView {
 
         let _ = &self.pdf_layout.lock().unwrap().set_num_pages(num_pages);
         let _ = &self.pdf_layout.lock().unwrap().set_pdf(self.pdf.clone());
-        self.preview_canvas.set_pdf(self.pdf.clone());
+        self.preview_canvas.set_pdf(self.pdf.clone(), None, self.config.clone());
         self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
-        self.projected_canvas.set_pdf(self.pdf.clone());
+        self.projected_canvas.set_pdf(self.pdf.clone(), None, self.config.clone());
+        // clear old textures
+        self.preview_textures = Vec::new();
+        self.projected_textures = Vec::new();
+        self.layout_textures = Vec::new();
         //self.projected_scene_rect = self.projected_canvas.calc_scene_rect();
     }
 
@@ -163,6 +168,7 @@ impl ProjectorView {
     }
 
     fn check_updating(&mut self, ctx: &egui::Context) {
+        let display_infos = DisplayInfo::all().unwrap();
         let mut update = false;
         if self.pdf_layout.lock().unwrap().get_needs_update() {
             update = true;
@@ -174,8 +180,9 @@ impl ProjectorView {
         if let Some(pdf) = &self.pdf {
             if pdf.lock().unwrap().get_needs_update() {
                 update = true;
-                self.preview_canvas.recreate();
-                self.projected_canvas.recreate();
+                self.preview_canvas.recreate(None, self.config.clone());
+                let di = self.projection_screen.map_or_else(|| None, |i| Some(&display_infos[i]));
+                self.projected_canvas.recreate(di, self.config.clone());
             }
             pdf.lock().unwrap().set_needs_update(false);
         }
@@ -304,8 +311,18 @@ impl eframe::App for ProjectorView {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
 
+        let display_infos = DisplayInfo::all().unwrap();
+        if let Some(current_screen) = self.projection_screen {
+            // if the screen goes away
+            if display_infos.len() < current_screen {
+                self.projection_screen = None;
+            }
+        }
         self.check_resizing(ctx);
         self.check_updating(ctx);
+        //for display_info in &display_infos {
+        //      println!("display_info {display_info:?}");
+        //}
 
         egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -338,13 +355,28 @@ impl eframe::App for ProjectorView {
         }
         egui::SidePanel::left("Left").show(ctx, |ui| {
             
-            ui.heading("ProjectorView");
             if let Some(pdf) = &self.pdf {
                 Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
                 PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
                 Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
+                ui.heading("Projection Image");
                 ui.group(|ui| {
                     ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
+                    ui.label("Projected To");
+                    let old_screen = self.projection_screen;
+                    egui::ComboBox::from_id_salt("screen")
+                        .selected_text(self.projection_screen.map_or_else(|| "None", |i| &display_infos[i].friendly_name)) 
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.projection_screen, None, "None");
+                            for i in 1..display_infos.len() {
+                                ui.selectable_value(&mut self.projection_screen, Some(i), &display_infos[i].friendly_name);
+                            }
+                        });
+                    if old_screen != self.projection_screen {
+                        let di = self.projection_screen.map_or_else(|| None, |i| Some(&display_infos[i]));
+                        self.projected_canvas.recreate(di, self.config.clone());
+
+                    }
 
                     let (before, after) = Canvas::ui_rotation(ui, &mut self.projected_canvas);
                     if before != after  {
@@ -352,7 +384,9 @@ impl eframe::App for ProjectorView {
                         let rot = before.diff(after);
                         let newpos = self.projected_canvas.to_rotated_pos(newpos, rot);
                         self.projected_scene_rect.set_center(newpos);
-                        self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_rotation());
+                        if self.projection_screen.is_some() {
+                            self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_rotation());
+                        }
                     }
                     Canvas::ui_invert(ui, &mut self.projected_canvas);
                     Canvas::ui_mirrored(ui, &mut self.projected_canvas);
@@ -370,30 +404,41 @@ impl eframe::App for ProjectorView {
 
         });
         egui::CentralPanel::default().show(ctx, |ui| {
-            self.preview_canvas.draw(ui, &mut self.preview_scene_rect, &self.preview_textures);
+            self.preview_canvas.draw(ui, &mut self.preview_scene_rect, &self.preview_textures, None, self.config.clone());
             if let Some(r) = self.preview_canvas.connected_scene_rect {
                 self.projected_scene_rect = r;
             }
             //ctx.set_pixels_per_point(1.0);
         });
 
-        if self.projection_open {
+        if self.projection_screen.is_some() {
+            let display_info = &display_infos[self.projection_screen.unwrap()];
+
             self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_rotation());
+            let v_id = egui::ViewportId::from_hash_of("projection_viewport");
+            let v_builder = egui::ViewportBuilder::default() 
+                .with_position(egui::Pos2{x: (display_info.x + 50) as f32, y: (display_info.y + 50) as f32})
+             //   .with_fullscreen(true)
+                .with_title("Projection");
+            // this needs to be called later (as in not .with_fullscreen) or it opens in the same
+            // monitor
+            ctx.send_viewport_cmd_to(v_id, egui::ViewportCommand::Fullscreen(true));
+
+
             ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of("projection_viewport"),
-                egui::ViewportBuilder::default()
-                    .with_title("Projection")
-                    .with_inner_size([200.0, 100.0]),
+                v_id,
+                v_builder,
+                    //.with_inner_size([200.0, 100.0]),
                 |ctx, _class| {
                     egui_extras::install_image_loaders(ctx);
 
                     egui::CentralPanel::default().show(ctx, |ui| {
-                        self.projected_canvas.draw(ui, &mut self.projected_scene_rect, &self.projected_textures);
+                        self.projected_canvas.draw(ui, &mut self.projected_scene_rect, &self.projected_textures, Some(display_info), self.config.clone());
                         self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_rotation());
                     });
 
                     if ctx.input(|i| i.viewport().close_requested()) {
-                        self.projection_open = false;
+                        self.projection_screen = None;
                     }
                 },
             );
