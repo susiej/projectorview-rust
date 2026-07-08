@@ -42,7 +42,9 @@ fn main() -> eframe::Result {
     //println!("{:?}", config);
 
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([config.geometry.width, config.geometry.height]),
+        viewport: egui::ViewportBuilder::default()
+            .with_min_inner_size([300.0, 220.0])
+            .with_inner_size([config.geometry.width, config.geometry.height]),
         ..Default::default()
     };
     eframe::run_native(
@@ -52,7 +54,7 @@ fn main() -> eframe::Result {
             // This gives us image support:
             egui_extras::install_image_loaders(&cc.egui_ctx);
 
-            Ok(Box::new(ProjectorView::new(config, args)))
+            Ok(Box::new(ProjectorView::new(cc, config, args)))
         }),
     )
 	.unwrap();
@@ -93,7 +95,7 @@ struct ProjectorView {
 }
 
 impl ProjectorView {
-    fn new(config: Settings, args: Args) -> Self {
+    fn new(_cc: &eframe::CreationContext<'_>, config: Settings, args: Args) -> Self {
         let pdf_layout: Arc<Mutex<PdfLayout>> = Default::default();
         let mut s = Self {
             //scale_factor: 2.0,
@@ -353,6 +355,7 @@ impl ProjectorView {
 
     fn ui_screens(&mut self, ui: &mut Ui) {
         let display_infos = DisplayInfo::all().unwrap();
+        //println!("{:#?}", display_infos);
         ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
         ui.label("Projected To");
         let old_screen = self.projection_screen;
