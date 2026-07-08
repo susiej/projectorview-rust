@@ -193,11 +193,11 @@ impl PdfLayout {
                         },
                         LayoutType::Columns => {
                             ui.label("Start page");
-                            ui.add(egui::DragValue::new(&mut pdf_layout.end_page).speed(1.0).range(1..=num_pages));
+                            ui.add(egui::DragValue::new(&mut pdf_layout.start_page).speed(1.0).range(1..=num_pages));
                             ui.end_row();
 
                             ui.label(end_text);
-                            ui.add(egui::DragValue::new(&mut pdf_layout.start_page).speed(1.0).range(1..=num_pages));
+                            ui.add(egui::DragValue::new(&mut pdf_layout.end_page).speed(1.0).range(1..=num_pages));
                             ui.end_row();
 
                             ui.label("Rows");
