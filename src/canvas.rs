@@ -89,7 +89,7 @@ impl Canvas {
         return Rect{min: Pos2{x: 0.0, y: 0.0}, max: Pos2{x: w, y: h}}
     }
 
-    pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect) {
+    pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<egui::TextureHandle>) {
 
         let scene = match self.canvas_type {
             CanvasType::Preview => Scene::new()
@@ -103,7 +103,7 @@ impl Canvas {
         self.create_layout();
         scene.show(ui, scene_rect, |ui| {
             if self.pdf.is_some() {
-                self.layout_images(ui, false);
+                self.layout_images(ui, false, textures);
             }
         });
     }
@@ -126,14 +126,6 @@ impl Canvas {
         self.min_line_width = min_line_width;
     }
 
-    pub fn end_page(&self) -> usize {
-        if let Some(p) = &self.pdf {
-            p.lock().unwrap().page_count()
-        }
-        else {
-            1
-        }
-    }
 
     fn create_column_layout(&self, start_page: usize, end_page: usize, columns: usize ) -> LayoutT {
         let start = start_page - 1;
@@ -223,7 +215,20 @@ impl Canvas {
         self.num_rows = num_rows;
     }
 
-    fn layout_images(&self, ui: &mut Ui, resize: bool) {
+    pub fn get_textures(&self, ctx: &egui::Context) -> Vec<egui::TextureHandle> {
+        let mut textures: Vec<egui::TextureHandle> = Vec::new();
+        for (i, img) in self.c_imgs.iter().enumerate() {
+            let id = match self.canvas_type {
+                CanvasType::Preview => format!("preview_page_{i}"),
+                CanvasType::Projection => format!("projection_page_{i}"),
+            };
+            let texture: egui::TextureHandle = ctx.load_texture(id, self.c_imgs[i].clone(), Default::default());
+            textures.push(texture);
+        }
+        return textures;
+    }
+
+    fn layout_images(&self, ui: &mut Ui, resize: bool, textures: &Vec<egui::TextureHandle>) {
         if self.c_imgs.len() == 0 {
             // TODO set no drag?
             return
@@ -237,10 +242,8 @@ impl Canvas {
                     let y = r as f32 * self.max_h;
                     let min = Pos2{ x: x, y: y};
                     let max = Pos2{ x: x + self.max_w, y: y + self.max_h };
-                    //println!("| {:?} {:?} {:?}", v, min, max);
-                    //println!("{:?}", img);
-                    //self.imgs[*v].paint_at(&ui, egui::Rect{ min: min, max: max});
-                    let texture: egui::TextureHandle = ui.ctx().load_texture("page_{c}_{r}", self.c_imgs[*v].clone(), Default::default());
+                    //let texture: egui::TextureHandle = ui.ctx().load_texture("page_{c}_{r}", self.c_imgs[*v].clone(), Default::default());
+                    let texture = textures[*v].clone();
                     let size = texture.size_vec2();
                     let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
                     egui::Image::new(sized_texture).paint_at(&ui, egui::Rect{ min: min, max: max});

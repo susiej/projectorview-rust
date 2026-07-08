@@ -33,7 +33,7 @@ use canvas::*;
 mod pdflayout;
 use pdflayout::*;
 
-fn main() -> Result<()> {
+fn main() -> eframe::Result {
 	let args: Args = argh::from_env();
     env_logger::init(); // Log to stderr (if you run with `RUST_LOG=debug`).
 
@@ -67,12 +67,11 @@ struct Args {
 }
 
 struct ProjectorView {
-    name: String,
     //scale_factor: f32,
     pdf: Option<Arc<Mutex<Pdf>>>,
     preview_canvas: Canvas,
     preview_scene_rect: Rect,
-    projected_canvas: Option<Canvas>,
+    projected_canvas: Canvas,
     projected_scene_rect: Rect,
 	last_size: Option<Rect>,
     config: Settings,
@@ -81,18 +80,21 @@ struct ProjectorView {
     filehash: Option<String>,
     pdf_layout: Arc<Mutex<PdfLayout>>,
     calibrate_open: bool,
+    projection_open: bool,
+    preview_textures: Vec<egui::TextureHandle>,
+    projected_textures: Vec<egui::TextureHandle>,
+    layout_textures: Vec<egui::TextureHandle>,
 }
 
 impl ProjectorView {
     fn new(config: Settings, args: Args) -> Self {
         let pdf_layout: Arc<Mutex<PdfLayout>> = Default::default();
         let mut s = Self {
-            name: "ProjectorView".to_owned(),
             //scale_factor: 2.0,
             pdf: None,
             preview_canvas: Canvas::new(CanvasType::Preview, pdf_layout.clone()),
             preview_scene_rect: Rect::ZERO,
-            projected_canvas: None,
+            projected_canvas: Canvas::new(CanvasType::Projection, pdf_layout.clone()),
             projected_scene_rect: Rect::ZERO,
             last_size: None,
             config,
@@ -101,6 +103,10 @@ impl ProjectorView {
             filehash: None,
             pdf_layout,
             calibrate_open: false,
+            projection_open: true,
+            preview_textures: Vec::new(),
+            projected_textures: Vec::new(),
+            layout_textures: Vec::new(),
         };
         if let Some(filepath) = args.filepath {
             s.load_pdf(&filepath);
@@ -126,6 +132,8 @@ impl ProjectorView {
         let _ = &self.pdf_layout.lock().unwrap().set_pdf(self.pdf.clone());
         self.preview_canvas.set_pdf(self.pdf.clone());
         self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
+        self.projected_canvas.set_pdf(self.pdf.clone());
+        self.projected_scene_rect = self.projected_canvas.calc_scene_rect();
     }
 
     fn check_resizing(&mut self, ctx: &egui::Context) {
@@ -151,6 +159,35 @@ impl ProjectorView {
         }
         else {
             self.last_size = Some(current_size);
+        }
+    }
+
+    fn check_updating(&mut self, ctx: &egui::Context) {
+        let mut update = false;
+        if self.pdf_layout.lock().unwrap().get_needs_update() {
+            update = true;
+            self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
+            self.projected_scene_rect = self.projected_canvas.calc_scene_rect();
+        }
+        self.pdf_layout.lock().unwrap().set_needs_update(false);
+        if let Some(pdf) = &self.pdf {
+            if pdf.lock().unwrap().get_needs_update() {
+                update = true;
+                self.preview_canvas.recreate();
+                self.projected_canvas.recreate();
+            }
+            pdf.lock().unwrap().set_needs_update(false);
+        }
+
+
+        if update {
+            self.preview_textures = self.preview_canvas.get_textures(ctx);
+            self.projected_textures = self.projected_canvas.get_textures(ctx);
+            self.layout_textures = self.pdf_layout.lock().unwrap().get_textures(ctx);
+            if self.filepath.is_some() {
+                let _ = confy::store("ProjectorView", None, &self.config);
+                self.set_pdf_config();
+            }
         }
     }
 
@@ -207,6 +244,7 @@ impl ProjectorView {
                     layer_configs[i].selected = l.selected;
                 }
                 pdf.lock().unwrap().get_doc().set_layer_ui_configs(layer_configs);
+                pdf.lock().unwrap().redraw();
             }
         }
 
@@ -227,34 +265,7 @@ impl eframe::App for ProjectorView {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
 
         self.check_resizing(ctx);
-        let mut update = false;
-        if self.pdf_layout.lock().unwrap().get_needs_update() {
-            update = true;
-            self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
-            if let Some(proj_canvas) = &mut self.projected_canvas {
-                self.projected_scene_rect = proj_canvas.calc_scene_rect();
-            }
-        }
-        self.pdf_layout.lock().unwrap().set_needs_update(false);
-        if let Some(pdf) = &self.pdf {
-            if pdf.lock().unwrap().get_needs_update() {
-                update = true;
-                self.preview_canvas.recreate();
-                if let Some(proj_canvas) = &mut self.projected_canvas {
-                    proj_canvas.recreate();
-                }
-            }
-            pdf.lock().unwrap().set_needs_update(false);
-        }
-
-
-        if update {
-            //if let Some(filepath) = self.filepath.clone() {
-            if self.filepath.is_some() {
-                let _ = confy::store("ProjectorView", None, &self.config);
-                self.set_pdf_config();
-            }
-        }
+        self.check_updating(ctx);
 
         egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -276,12 +287,21 @@ impl eframe::App for ProjectorView {
 
         });
         
+        if self.layout_textures.len() == 0 {
+            self.layout_textures = self.pdf_layout.lock().unwrap().get_textures(ctx);
+        }
+        if self.preview_textures.len() == 0 {
+            self.preview_textures = self.preview_canvas.get_textures(ctx);
+        }
+        if self.projected_textures.len() == 0 {
+            self.projected_textures = self.projected_canvas.get_textures(ctx);
+        }
         egui::SidePanel::left("Left").show(ctx, |ui| {
             
             ui.heading("ProjectorView");
             if let Some(pdf) = &self.pdf {
                 Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
-                PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap());
+                PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
                 Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
 
                 if ui.button("Calibrate").clicked() {
@@ -329,8 +349,28 @@ impl eframe::App for ProjectorView {
 
         });
         egui::CentralPanel::default().show(ctx, |ui| {
+            self.preview_canvas.draw(ui, &mut self.preview_scene_rect, &self.preview_textures);
             //ctx.set_pixels_per_point(1.0);
-            self.preview_canvas.draw(ui, &mut self.preview_scene_rect);
         });
+
+        if self.projection_open {
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("projection_viewport"),
+                egui::ViewportBuilder::default()
+                    .with_title("Projection")
+                    .with_inner_size([200.0, 100.0]),
+                |ctx, _class| {
+                    egui_extras::install_image_loaders(ctx);
+
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        self.projected_canvas.draw(ui, &mut self.projected_scene_rect, &self.projected_textures);
+                    });
+
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        self.projection_open = false;
+                    }
+                },
+            );
+        }
     }
 }

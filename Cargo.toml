@@ -11,11 +11,11 @@ anyhow = "1.0.102"
 argh = "0.1.19"
 confy = { version = "2.0.0", features = ["yaml_conf"], default-features = false }
 eframe = { version = "0.33.3", features = ["default"] }
-egui = "0.33.3"
+egui = { version = "0.33.3", features = ["rayon"] }
 egui_extras = { version = "0.33.3", features = ["default", "image", "svg", "svg_text"] }
 egui_file = "0.25.0"
 env_logger = "0.11.9"
-mupdf = { version = "0.6.0", features = ["svg"], path = "../mupdf-rs" }
+mupdf = { version = "0.6.0", path = "../mupdf-rs" }
 rayon = "1.11.0"
 rfd = "0.17.2"
 serde = { version = "1.0.228", features = ["serde_derive", "derive"] }

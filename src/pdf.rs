@@ -37,7 +37,6 @@ pub struct Trims {
 pub struct Pdf {
     doc: PdfDocument,
     trims: Trims,
-    path: String,
     trim_unit: TrimUnit,
     display_lists: Vec<DisplayList>,
     cropboxes: Vec<mupdf::Rect>,
@@ -47,11 +46,10 @@ pub struct Pdf {
 
 impl Pdf {
     pub fn new(path: String, trim_unit: TrimUnit, trims: Trims) -> Self {
-        let (doc, path, cropboxes, display_lists) = Self::_set_pdf(path, trim_unit, trims);
+        let (doc, cropboxes, display_lists) = Self::_set_pdf(path, trim_unit, trims);
         Self {
             doc,
             trims,
-            path,
             trim_unit,
             display_lists,
             cropboxes,
@@ -70,7 +68,6 @@ impl Pdf {
     pub fn set_needs_update(&mut self, needs_update: bool) {
         self.needs_update = needs_update;
         if needs_update {
-            //println!("needs update");
             self.redraw();
         }
     }
@@ -83,19 +80,7 @@ impl Pdf {
                 TrimUnit::Inches => v * 72.0,
             }
         };
-        //page.set_crop_box(ab);
-        //return page;
-
-        //let cb = self.cropboxes[i];
         let cb = page.media_box().unwrap(); // start with media box
-        //println!("---");
-        //println!("{:?} mediabox", cb);
-        //let ab = page.art_box().unwrap();
-        //println!("{:?} artbox", ab);
-        //let ab = page.trim_box().unwrap();
-        //println!("{:?} trimbox", ab);
-        //let ab = page.bleed_box().unwrap();
-        //println!("{:?} bleedbox", ab);
         let x0 = cb.x0 + convert(trims.left);
         let y0 = cb.y0 + convert(trims.top);
         let x1 = cb.x1 - convert(trims.right);
@@ -125,10 +110,7 @@ impl Pdf {
         self.trim_unit = trim_unit;
     }
 
-    //pub fn create_images(&self, scale_factor: Option<f32>, min_line_width: Option<f32>) -> Vec<egui::Image<'static>> {
     pub fn create_images(&self, scale_factor: Option<f32>, min_line_width: Option<f32>) -> Vec<egui::ColorImage> {
-
-        //let start = Instant::now();
 
         let mut ctx = Context::default();
         if let Some(w) = min_line_width {
@@ -140,25 +122,18 @@ impl Pdf {
         }
         let c_imgs: Vec<egui::ColorImage> = (&self.display_lists).into_par_iter()
             .map(|display_list| {
-                //let start_inner = Instant::now();
-                //let _ = pdf_page.set_rotation(0);
                 let pixmap = display_list.to_pixmap(&matrix, &Colorspace::device_rgb(), false).unwrap();
                 //let start_inner = Instant::now();
                 let width = pixmap.width();
                 let height = pixmap.height();
                 let samples = pixmap.samples();
-                //let duration_inner = start_inner.elapsed();
                 let img = egui::ColorImage::from_rgb([width as usize, height as usize], samples);
-                //let duration_inner = start_inner.elapsed();
-                //println!("c{:?}", duration_inner);
                 return img
             }).collect();
-        //let duration = start.elapsed();
-        //println!("Time elapsed in expensive_function() is: {:?}", duration);
         return c_imgs;
-        //return imgs;
     }
 
+    /*
     pub fn set_pdf(&mut self, path: String) {
         let (doc, path, cropboxes, display_lists) = Self::_set_pdf(path, self.trim_unit, self.trims);
         self.doc = doc;
@@ -166,31 +141,20 @@ impl Pdf {
         self.display_lists = display_lists;
         self.cropboxes = cropboxes;
     }
+    */
 
-    pub fn _set_pdf(path: String, trim_unit: TrimUnit, trims: Trims) -> (PdfDocument, String, Vec<mupdf::Rect>, Vec<DisplayList>) {
+    pub fn _set_pdf(path: String, trim_unit: TrimUnit, trims: Trims) -> (PdfDocument, Vec<mupdf::Rect>, Vec<DisplayList>) {
         let doc = PdfDocument::open(&path).unwrap();
-        //let ctm = Matrix::default();
         let mut cropboxes = Vec::new();
         let mut display_lists = Vec::new();
-        //let intent = doc.output_intent();
-        //println!("intent {:?}", intent);
         for i in 0..doc.page_count().unwrap() {
-        //for i in 0..1 {
             let page = doc.load_page(i).unwrap();
-           // page.wrap_content();
             let pdf_page: PdfPage = page.clone().try_into().unwrap();
             let pdf_page = Pdf::calc_box(pdf_page, trim_unit, trims);
-            //let op = pdf_page.clone().uses_overprint();
-            //println!("overprint {:?}", op);
-            //let sep = pdf_page.clone().separations();
-            //println!("sep {:?}", sep);
             cropboxes.push(pdf_page.crop_box().unwrap());
             display_lists.push(page.clone().to_display_list(true).unwrap());
         }
-        //let svg = page.to_svg(&ctm).unwrap();
-       // let src = egui::ImageSource::from(( "bytes://pdf.svg", svg.clone().into_bytes()));
-       // let img = egui::Image::new(src.clone());
-        (doc, path, cropboxes, display_lists)
+        (doc, cropboxes, display_lists)
     }
 
     pub fn redraw(&mut self) {
@@ -209,22 +173,6 @@ impl Pdf {
 
     pub fn page_count(&self) -> usize {
         self.doc.page_count().unwrap() as usize
-    }
-
-    pub fn set_trim_left(&mut self, t: f32) {
-        self.trims.left = t;
-    }
-
-    pub fn set_trim_right(&mut self, t: f32) {
-        self.trims.right = t;
-    }
-
-    pub fn set_trim_top(&mut self, t: f32) {
-        self.trims.top = t;
-    }
-
-    pub fn set_trim_bottom(&mut self, t: f32) {
-        self.trims.bottom = t;
     }
 
     pub fn right_label(ui: &mut Ui, label: &str) {

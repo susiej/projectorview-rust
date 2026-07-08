@@ -21,6 +21,7 @@ pub struct PdfLayout {
     rows: usize,
     custom_layout: LayoutT,
     custom_layout_open: bool,
+    show_layout_numbers: bool,
     pdf: Option<Arc<Mutex<Pdf>>>,
     c_imgs: Vec<egui::ColorImage>,
     pub needs_update: bool,
@@ -53,6 +54,7 @@ impl PdfLayout {
             rows: 1,
             custom_layout: vec![],
             custom_layout_open: false,
+            show_layout_numbers: false,
             pdf: None,
             c_imgs: Vec::new(),
             needs_update: false,
@@ -67,6 +69,16 @@ impl PdfLayout {
         else {
             self.c_imgs = Vec::new();
         }
+    }
+
+    pub fn get_textures(&self, ctx: &egui::Context) -> Vec<egui::TextureHandle> {
+        let mut textures: Vec<egui::TextureHandle> = Vec::new();
+        for (i, img) in self.c_imgs.iter().enumerate() {
+            let id = format!("layout_page_{i}");
+            let texture: egui::TextureHandle = ctx.load_texture(id, self.c_imgs[i].clone(), Default::default());
+            textures.push(texture);
+        }
+        return textures;
     }
 
     pub fn get_needs_update(&self) -> bool {
@@ -129,7 +141,7 @@ impl PdfLayout {
         self.custom_layout = custom_layout;
     }
 
-    pub fn ui_pdf_layout(ui: &mut Ui, pdf_layout: &mut PdfLayout) {
+    pub fn ui_pdf_layout(ui: &mut Ui, pdf_layout: &mut PdfLayout, textures: &Vec<egui::TextureHandle>) {
         ui.group(|ui| {
             egui::Grid::new("layout_grid")
                 .num_columns(2)
@@ -224,16 +236,19 @@ impl PdfLayout {
                                     ui.add(egui::DragValue::new(&mut current_cols).speed(1.0).range(0..=50));
                                     ui.end_row();
                                 });
+                                ui.add(egui::Checkbox::new(&mut pdf_layout.show_layout_numbers, "Show numbers"));
+                                ui.end_row();
 
-								if pdf_layout.c_imgs.len() > 0 {
+								if textures.len() > 0 {
                                     ui.add_space(20.0);
 									egui::ScrollArea::vertical()
 										.auto_shrink([true, false]) // Keeps scroll area from shrinking to content
 										.show(ui, |ui| {
 
 
-											for (i, _img) in pdf_layout.c_imgs.iter().enumerate() {
-                                                let texture: egui::TextureHandle = ui.ctx().load_texture("page_{i}", pdf_layout.c_imgs[i].clone(), Default::default());
+											for (i, texture) in textures.iter().enumerate() {
+                                                //let texture: egui::TextureHandle = ui.ctx().load_texture("page_{i}", pdf_layout.c_imgs[i].clone(), Default::default());
+                                                //let texture = textures[i].clone();
                                                 let size = texture.size_vec2();
                                                 let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
                                                 ui.group(|ui| {
@@ -265,16 +280,12 @@ impl PdfLayout {
                             egui::Grid::new("layout_grid").show(ui, |ui| {
                                 for (_, row) in pdf_layout.custom_layout.iter_mut().enumerate() {
                                     for (_, v) in row.iter_mut().enumerate() {
-                                        let mut c_img = pdf_layout.c_imgs[0].clone();
-                                        if let Some(i) = v {
-                                            c_img = pdf_layout.c_imgs[*i as usize].clone();
-                                        }
-                                        let texture: egui::TextureHandle = ui.ctx().load_texture("page", c_img, Default::default());
-                                        let size = texture.size_vec2();
 										let frame = egui::Frame::NONE;
 
                                         let (_, payload): (_, Option<Arc<usize>>) = ui.dnd_drop_zone(frame, |ui| {
                                             if v.is_some() {
+                                                let texture = textures[v.unwrap() as usize].clone();
+                                                let size = texture.size_vec2();
                                                 let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
                                                 let resp = ui.add(
                                                     egui::Image::new(sized_texture).sense(egui::Sense::click())
@@ -283,9 +294,11 @@ impl PdfLayout {
                                                 if let Some(i) = v {
                                                     let ub = egui::UiBuilder::default().max_rect(resp.rect);
                                                     ui.scope_builder(ub.clone(), |ui| {
-                                                        ui.centered_and_justified(|ui| {
-                                                            ui.label(egui::RichText::new(format!("{}", *i + 1)).size(30.0).color(egui::Color32::GREEN));
-                                                        });
+                                                        if pdf_layout.show_layout_numbers {
+                                                            ui.centered_and_justified(|ui| {
+                                                                ui.label(egui::RichText::new(format!("{}", *i + 1)).size(30.0).color(egui::Color32::GREEN));
+                                                            });
+                                                        }
                                                     });
                                                     ui.scope_builder(ub.clone(), |ui| {
                                                         ui.horizontal_top(|ui| {
@@ -300,8 +313,12 @@ impl PdfLayout {
 
                                             }
                                             else {
-                                                ui.set_min_size(size);
-                                                ui.set_max_size(size);
+                                                if textures.len() != 0 {
+                                                    let texture = textures[0].clone();
+                                                    let size = texture.size_vec2();
+                                                    ui.set_min_size(size);
+                                                    ui.set_max_size(size);
+                                                }
                                             }
                                         });
                                         

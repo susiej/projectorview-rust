@@ -32,17 +32,6 @@ pub struct CalibrationConfig {
 }
 
 type LayoutT = Vec<Vec<Option<usize>>>;
-#[derive(Serialize, Deserialize, Debug)]
-pub struct LayoutConfig {
-    #[serde(default)]
-    pub layout_type: LayoutType,
-    pub start_page: usize,
-    pub end_page: usize,
-    pub columns: usize,
-    pub rows: usize,
-    pub custom_layout: LayoutT,
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct LayerConfig {
     pub text: String,
