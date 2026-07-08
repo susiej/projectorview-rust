@@ -314,7 +314,7 @@ impl eframe::App for ProjectorView {
         let display_infos = DisplayInfo::all().unwrap();
         if let Some(current_screen) = self.projection_screen {
             // if the screen goes away
-            if display_infos.len() < current_screen {
+            if current_screen >= display_infos.len() {
                 self.projection_screen = None;
             }
         }
