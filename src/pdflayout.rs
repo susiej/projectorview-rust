@@ -29,8 +29,8 @@ pub struct PdfLayout {
 
 #[derive(Debug, Clone, PartialEq, Copy, Serialize, Deserialize)]
 pub enum LayoutType {
-    Columns,
     Rows,
+    Columns,
     Custom,
 }
 impl Default for LayoutType {
@@ -64,7 +64,7 @@ impl PdfLayout {
     pub fn set_pdf(&mut self, pdf: Option<Arc<Mutex<Pdf>>>) {
         self.pdf = pdf;
         if let Some(p) = self.pdf.clone() {
-            self.c_imgs = p.lock().unwrap().create_images(Some(0.1), Some(1.0));
+            self.c_imgs = p.lock().unwrap().create_images(Some(0.1), false, 1.0);
         }
         else {
             self.c_imgs = Vec::new();
@@ -75,7 +75,7 @@ impl PdfLayout {
         let mut textures: Vec<egui::TextureHandle> = Vec::new();
         for (i, img) in self.c_imgs.iter().enumerate() {
             let id = format!("layout_page_{i}");
-            let texture: egui::TextureHandle = ctx.load_texture(id, self.c_imgs[i].clone(), Default::default());
+            let texture: egui::TextureHandle = ctx.load_texture(id, img.clone(), Default::default());
             textures.push(texture);
         }
         return textures;
@@ -153,8 +153,8 @@ impl PdfLayout {
                     egui::ComboBox::from_id_salt("pdf_layout_type")
                         .selected_text(format!("{:?}", pdf_layout.layout_type))
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut pdf_layout.layout_type, LayoutType::Columns, "Columns");
                             ui.selectable_value(&mut pdf_layout.layout_type, LayoutType::Rows, "Rows");
+                            ui.selectable_value(&mut pdf_layout.layout_type, LayoutType::Columns, "Columns");
                             ui.selectable_value(&mut pdf_layout.layout_type, LayoutType::Custom, "Custom");
 
                     });
@@ -167,7 +167,7 @@ impl PdfLayout {
                     let before_columns = pdf_layout.columns;
                     let before_rows = pdf_layout.rows;
                     match pdf_layout.layout_type {
-                        LayoutType::Columns => {
+                        LayoutType::Rows => {
                             ui.label("Start page");
                             ui.add(egui::DragValue::new(&mut pdf_layout.start_page).speed(1.0).range(1..=num_pages));
                             ui.end_row();
@@ -181,7 +181,7 @@ impl PdfLayout {
                             ui.end_row();
 
                         },
-                        LayoutType::Rows => {
+                        LayoutType::Columns => {
                             ui.label("Start page");
                             ui.add(egui::DragValue::new(&mut pdf_layout.end_page).speed(1.0).range(1..=num_pages));
                             ui.end_row();

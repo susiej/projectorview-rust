@@ -133,7 +133,7 @@ impl ProjectorView {
         self.preview_canvas.set_pdf(self.pdf.clone());
         self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
         self.projected_canvas.set_pdf(self.pdf.clone());
-        self.projected_scene_rect = self.projected_canvas.calc_scene_rect();
+        //self.projected_scene_rect = self.projected_canvas.calc_scene_rect();
     }
 
     fn check_resizing(&mut self, ctx: &egui::Context) {
@@ -168,6 +168,7 @@ impl ProjectorView {
             update = true;
             self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
             self.projected_scene_rect = self.projected_canvas.calc_scene_rect();
+            self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_rotation());
         }
         self.pdf_layout.lock().unwrap().set_needs_update(false);
         if let Some(pdf) = &self.pdf {
@@ -342,7 +343,19 @@ impl eframe::App for ProjectorView {
                 Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
                 PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
                 Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
-                Canvas::ui_rotation(ui, &mut self.projected_canvas);
+                ui.group(|ui| {
+                    let (before, after) = Canvas::ui_rotation(ui, &mut self.projected_canvas);
+                    if before != after  {
+                        let newpos = self.projected_scene_rect.center();
+                        let rot = before.diff(after);
+                        let newpos = self.projected_canvas.to_rotated_pos(newpos, rot);
+                        self.projected_scene_rect.set_center(newpos);
+                        self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_rotation());
+                    }
+                    Canvas::ui_invert(ui, &mut self.projected_canvas);
+                    Canvas::ui_mirrored(ui, &mut self.projected_canvas);
+                    Canvas::ui_min_line_width(ui, &mut self.projected_canvas);
+                });
 
                 if ui.button("Calibrate").clicked() {
                     self.calibrate_open = true;
@@ -355,10 +368,14 @@ impl eframe::App for ProjectorView {
         });
         egui::CentralPanel::default().show(ctx, |ui| {
             self.preview_canvas.draw(ui, &mut self.preview_scene_rect, &self.preview_textures);
+            if let Some(r) = self.preview_canvas.connected_scene_rect {
+                self.projected_scene_rect = r;
+            }
             //ctx.set_pixels_per_point(1.0);
         });
 
         if self.projection_open {
+            self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_rotation());
             ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of("projection_viewport"),
                 egui::ViewportBuilder::default()
@@ -369,6 +386,7 @@ impl eframe::App for ProjectorView {
 
                     egui::CentralPanel::default().show(ctx, |ui| {
                         self.projected_canvas.draw(ui, &mut self.projected_scene_rect, &self.projected_textures);
+                        self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_rotation());
                     });
 
                     if ctx.input(|i| i.viewport().close_requested()) {
@@ -376,6 +394,9 @@ impl eframe::App for ProjectorView {
                     }
                 },
             );
+        }
+        else {
+            self.preview_canvas.connect_scene_rect(None, Rotation::R0);
         }
     }
 

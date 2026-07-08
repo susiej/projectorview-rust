@@ -25,6 +25,16 @@ pub enum TrimUnit {
     Inches,
 }
 
+impl TrimUnit {
+    pub fn to_string(&self) -> &'static str{
+        match self {
+            Self::Pixels => "px",
+            Self::Cms => "cm",
+            Self::Inches => "inch",
+        }
+    }
+}
+
 #[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Copy)]
 pub struct Trims {
     pub left: f32,
@@ -110,19 +120,25 @@ impl Pdf {
         self.trim_unit = trim_unit;
     }
 
-    pub fn create_images(&self, scale_factor: Option<f32>, min_line_width: Option<f32>) -> Vec<egui::ColorImage> {
+    pub fn create_images(&self, scale_factor: Option<f32>, invert: bool, min_line_width: f32) -> Vec<egui::ColorImage> {
 
-        let mut ctx = Context::default();
-        if let Some(w) = min_line_width {
-            ctx.set_graphics_min_line_width(w);
-        }
         let mut matrix: Matrix = Matrix::IDENTITY;
         if let Some(s) = scale_factor {
-            matrix.scale(s, s);
+           // if mirrored {
+            //    matrix.scale(0.0 - s, s);
+           // }
+            //else {
+                matrix.scale(s, s);
+            //}
         }
         let c_imgs: Vec<egui::ColorImage> = (&self.display_lists).into_par_iter()
             .map(|display_list| {
-                let pixmap = display_list.to_pixmap(&matrix, &Colorspace::device_rgb(), false).unwrap();
+                let mut ctx = Context::get();
+                ctx.set_graphics_min_line_width(min_line_width);
+                let mut pixmap = display_list.to_pixmap(&matrix, &Colorspace::device_rgb(), false).unwrap();
+                if invert {
+                    let _ = pixmap.invert();
+                }
                 //let start_inner = Instant::now();
                 let width = pixmap.width();
                 let height = pixmap.height();
@@ -194,11 +210,11 @@ impl Pdf {
                     ui.end_row();
                     ui.label("");
                     egui::ComboBox::from_id_salt("pdf_trims")
-                        .selected_text(format!("{:?}", pdf.trim_unit))
+                        .selected_text(pdf.trim_unit.to_string())
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Pixels, "pixels");
-                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Cms, "cms");
-                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Inches, "inches");
+                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Pixels, "px");
+                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Cms, "cm");
+                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Inches, "inch");
                         });
                     ui.end_row();
 

@@ -14,7 +14,7 @@ pub enum CanvasType {
     Projection,
 }
 
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Rotation {
     R0 = 0,
     R90 = 90,
@@ -34,14 +34,28 @@ impl Rotation {
     }
 
     fn rot_rect(&self, rect: &egui::Rect) -> egui::Rect {
-
-        if matches!(self, Self::R0 | Self::R180) {
-            return rect.clone();
+        return rect.rotate_bb(eframe::emath::Rot2::from_angle(self.angle()));
+    }
+    fn backwards(&self) -> Rotation {
+        match self {
+            Self::R0 | Self::R180 => *self,
+            Self::R90 => Self::R270,
+            Self::R270 => Self::R90,
         }
-        let width = rect.width();
-        let height = rect.height();
-        
-        egui::Rect{min: egui::Pos2{x: rect.min.x, y: rect.min.y}, max: egui::Pos2{ x: rect.min.x + height, y: rect.min.y + width}}
+    }
+    pub fn diff(self, other: Rotation) -> Rotation {
+        let s = self as u32;
+        let o = other as u32;
+        let d = 360 + s - o;
+        let d = d % 360;
+        match d {
+            0 => Rotation::R0,
+            90 => Rotation::R90,
+            180 => Rotation::R180,
+            270 => Rotation::R270,
+            _ => unreachable!(),
+        }
+
     }
 }
 
@@ -52,9 +66,8 @@ pub struct Canvas {
     pdf_layout: Arc<Mutex<PdfLayout>>,
     pdf: Option<Arc<Mutex<Pdf>>>,
     scale_factor: f32,
-    min_line_width: u32,
+    min_line_width: f32,
     invert: bool,
-    imgs: Vec<egui::Image<'static>>,
     c_imgs: Vec<egui::ColorImage>,
     mirrored: bool,
     rotation: Rotation,
@@ -63,7 +76,8 @@ pub struct Canvas {
     max_h: f32,
     num_cols: usize,
     num_rows: usize,
-
+    pub connected_scene_rect: Option<egui::Rect>,
+    connected_scene_rotation: Rotation,
 }
 
 impl Default for Canvas {
@@ -73,9 +87,8 @@ impl Default for Canvas {
             pdf_layout: Default::default(),
             pdf: None,
             scale_factor: 1.0,
-            min_line_width: 0,
+            min_line_width: 0.0,
             invert: false,
-            imgs: Vec::new(),
             c_imgs: Vec::new(),
             mirrored: false,
             rotation: Rotation::R0,
@@ -85,6 +98,8 @@ impl Default for Canvas {
             max_h: 0.0,
             num_cols: 0,
             num_rows: 0,
+            connected_scene_rect: None,
+            connected_scene_rotation: Rotation::R0,
         }
     }
 }
@@ -98,6 +113,11 @@ impl Canvas {
         }
     }
 
+    pub fn connect_scene_rect(&mut self, rect: Option<egui::Rect>, rotation: Rotation) {
+        self.connected_scene_rect = rect;
+        self.connected_scene_rotation = rotation;
+    }
+
     pub fn set_pdf(&mut self, pdf: Option<Arc<Mutex<Pdf>>>) {
         self.pdf = pdf;
         self.recreate();
@@ -105,7 +125,7 @@ impl Canvas {
 
     pub fn recreate(&mut self) {
         if let Some(p) = &self.pdf {
-            self.c_imgs = p.lock().unwrap().create_images(Some(2.0), Some(1.0));
+            self.c_imgs = p.lock().unwrap().create_images(Some(2.0), self.invert, self.min_line_width);
         }
         self.create_layout();
     }
@@ -114,8 +134,34 @@ impl Canvas {
         self.create_layout();
         let w = self.num_cols as f32 * self.max_w;
         let h = self.num_rows as f32 * self.max_h;
-        let rect = Rect{min: Pos2{x: 0.0, y: 0.0}, max: Pos2{x: w, y: h}};
-        self.rotation.rot_rect(&rect)
+        let min = Pos2{x: 0.0, y: 0.0};
+        let max = Pos2{x: w, y: h};
+        let rect = Rect{min: min, max: max};
+        let rect = self.rotation.rot_rect(&rect);
+        /*
+        let rect = match self.rotation {
+            Rotation::R0 => rect,
+            Rotation::R90 => rect.translate(egui::Vec2{x: self.max_h, y: 0.0}),
+            Rotation::R180 => rect.translate(egui::Vec2{x: 0.0, y: 0.0 - self.max_h}),
+            Rotation::R270 => rect.translate(egui::Vec2{x: self.max_h , y: 0.0 - self.max_w}),
+        };
+        */
+
+		return rect;
+    }
+
+    pub fn to_rotated_pos(&self, pos: egui::Pos2, rotation: Rotation) -> egui::Pos2 {
+        let newpos = match rotation {
+            Rotation::R0 => pos,
+            Rotation::R90 => egui::Pos2{x: pos.y, y: 0.0 - pos.x},
+            Rotation::R180 => egui::Pos2{x: 0.0 - pos.x, y: 0.0 - pos.y},
+            Rotation::R270 => egui::Pos2{x: 0.0 - pos.y, y: pos.x},
+        };
+        return newpos;
+    }
+
+    pub fn from_rotated_pos(&self, pos: egui::Pos2, rotation: Rotation) -> egui::Pos2 {
+        self.to_rotated_pos(pos, rotation.backwards())
     }
 
     pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<egui::TextureHandle>) {
@@ -123,39 +169,61 @@ impl Canvas {
         let scene = match self.canvas_type {
             CanvasType::Preview => Scene::new()
                 .zoom_range(egui::Rangef::new(0.0, 1000.0)),
-            //    .max_inner_size(egui::Vec2::new(w, h)),
             CanvasType::Projection => Scene::new()
                 .zoom_range(egui::Rangef::point(self.scale_factor)),
-         //       .max_inner_size(egui::Vec2::new(w, h)),
         };
+        let s = scene_rect.size();
+        let a = ui.available_size();
+        let scale = (s / a).max_elem();
 
         self.create_layout();
         scene.show(ui, scene_rect, |ui| {
             if self.pdf.is_some() {
                 self.layout_images(ui, false, textures);
+
+                if let Some(connected_rect) = self.connected_scene_rect {
+                    // the handle needs to be propotional to the width of the scene or it will get
+                    // too big/small
+                    //let radius = w / 150.0; 
+                    let radius = 10.0 * scale;
+                    let pos = connected_rect.center();
+                    let pos = self.to_rotated_pos(pos, self.connected_scene_rotation);
+                    let painted_rect = self.connected_scene_rotation.clone();
+                    let mut painted_rect = painted_rect.rot_rect(&connected_rect);
+                    painted_rect.set_center(pos);
+
+                    let painter = ui.painter();
+                    painter.rect_stroke(
+                        painted_rect, 
+                        egui::CornerRadius::same(0 as u8),
+                        egui::Stroke{width: (4.0_f32).max(radius / 10.0), color: egui::Color32::DARK_RED},
+                        egui::StrokeKind::Outside,
+                    );
+                    
+                    let button_rect = Rect::from_center_size(pos, egui::Vec2::splat(radius * 2.0));
+                    let response = ui.place(button_rect,
+                            egui::Button::new(" ")
+                            .fill(egui::Color32::TRANSPARENT)
+                            .corner_radius(egui::CornerRadius::same(radius as u8))
+                            .stroke(egui::Stroke{width: (4.0_f32).max(radius / 5.0), color: egui::Color32::DARK_RED})
+                            .sense(egui::Sense::drag())
+                    );
+                    if response.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+                    }
+                    if response.total_drag_delta().is_some() {
+                        let newpos = painted_rect.center() + response.drag_delta();
+                        let newpos = self.from_rotated_pos(newpos, self.connected_scene_rotation);
+                        let mut new_connected_rect = connected_rect.clone();
+                        new_connected_rect.set_center(newpos);
+                        self.connected_scene_rect = Some(new_connected_rect);
+                    }
+                }
             }
         });
     }
 
-    pub fn set_invert(&mut self, invert: bool) {
-        self.invert = invert;
-    }
-
-    pub fn set_mirrored(&mut self, mirrored: bool) {
-        self.mirrored = mirrored;
-    }
-
-    pub fn set_rotation(&mut self, rotation: Rotation) {
-        self.rotation = rotation;
-        //reset transform
-        //rotate
-    }
-
-    pub fn set_min_line_width(&mut self, min_line_width: u32) {
-        self.min_line_width = min_line_width;
-    }
-
-
+    #[allow(unused)]
     fn debug_layout(&self, layout: LayoutT) {
 		let mut strs: Vec<String> = Vec::new();
         for line in layout {
@@ -170,7 +238,7 @@ impl Canvas {
 		println!("{:#?}", strs);
     }
 
-    fn create_column_layout(&self, start_page: usize, end_page: usize, columns: usize ) -> LayoutT {
+    fn create_row_layout(&self, start_page: usize, end_page: usize, columns: usize) -> LayoutT {
         let start = start_page - 1;
         let end = end_page - 1;
         let num_pages = end_page - start_page;
@@ -184,14 +252,14 @@ impl Canvas {
             }
             layout[j].push(Some(p));
         }
-        for empty in (filled_cols + 1)..columns {
+        for _ in (filled_cols + 1)..columns {
             layout[j].push(None);
         }
 
         return layout;
     }
 
-    fn create_row_layout(&self, start_page: usize, end_page: usize, rows: usize) -> LayoutT {
+    fn create_column_layout(&self, start_page: usize, end_page: usize, rows: usize ) -> LayoutT {
         let start = start_page - 1;
         let end = end_page - 1;
         if rows == 0 {
@@ -224,7 +292,7 @@ impl Canvas {
         }
         let mut new_layout : LayoutT = vec![Vec::new(); layout[0].len()];
 
-        for (i, row) in layout.iter().enumerate() {
+        for row in layout.iter() {
             for (j, col) in row.iter().enumerate() {
                 new_layout[j].push(col.clone());
             }
@@ -232,7 +300,7 @@ impl Canvas {
         *layout = new_layout;
     }
     fn reverse_rows(&self, layout: &mut LayoutT) {
-        for (i, row) in layout.iter_mut().enumerate() {
+        for row in layout.iter_mut() {
             row.reverse();
         }
     }
@@ -241,6 +309,7 @@ impl Canvas {
         layout.reverse();
     }
 
+    #[allow(unused)]
     fn rotate_layout(&self, layout: &mut LayoutT)  {
         match self.rotation {
             Rotation::R0 => {
@@ -262,6 +331,10 @@ impl Canvas {
 
     }
 
+    pub fn get_rotation(&self) -> Rotation {
+        return self.rotation.clone();
+    }
+
     fn create_layout(&mut self) {
         //if self.imgs.len() == 0 {
         if self.c_imgs.len() == 0 {
@@ -271,13 +344,13 @@ impl Canvas {
         }
 
         let pdf_layout = self.pdf_layout.lock().unwrap();
-        let mut current_layout = match pdf_layout.layout_type {
-            LayoutType::Columns => self.create_column_layout(
+        let current_layout = match pdf_layout.layout_type {
+            LayoutType::Rows => self.create_row_layout(
                 pdf_layout.get_start_page(), 
                 pdf_layout.get_end_page(),
                 pdf_layout.get_columns(),
             ),
-            LayoutType::Rows => self.create_row_layout(
+            LayoutType::Columns => self.create_column_layout(
                 pdf_layout.get_start_page(), 
                 pdf_layout.get_end_page(),
                 pdf_layout.get_rows(),
@@ -285,7 +358,7 @@ impl Canvas {
             LayoutType::Custom => pdf_layout.get_custom_layout(),
         };
 
-        self.rotate_layout(&mut current_layout);
+        //self.rotate_layout(&mut current_layout);
 
         let mut max_w: f32 = 0.0;
         let mut max_h: f32 = 0.0;
@@ -325,7 +398,7 @@ impl Canvas {
                 CanvasType::Preview => format!("preview_page_{i}"),
                 CanvasType::Projection => format!("projection_page_{i}"),
             };
-            let texture: egui::TextureHandle = ctx.load_texture(id, self.c_imgs[i].clone(), Default::default());
+            let texture: egui::TextureHandle = ctx.load_texture(id, img.clone(), Default::default());
             textures.push(texture);
         }
         return textures;
@@ -340,39 +413,68 @@ impl Canvas {
             for (c, v) in col.iter().enumerate() {
                 if let Some(v) = v {
                     //let img = &self.imgs[*v];
-                    // TODO invert?
                     let (x, y) = match self.rotation {
-                        Rotation::R0 | Rotation::R180 => {
+                        Rotation::R0 => {
                             (c as f32 * self.max_w,
                             r as f32 * self.max_h)
                         },
-                        Rotation::R90 | Rotation::R270 => {
-                            (c as f32 * self.max_h,
-                            r as f32 * self.max_w)
+                        Rotation::R90 => {
+                            (0.0 - r as f32 * self.max_h,
+                            c as f32 * self.max_w)
+                        },
+                        Rotation::R180 => {
+                            (0.0 - (c as f32 * self.max_w),
+                            0.0 - (r as f32 * self.max_h))
+                        },
+                        Rotation::R270 => {
+                            (r as f32 * self.max_h,
+                            0.0 - (c as f32 * self.max_w))
                         },
                     };
                     let min = Pos2{ x: x, y: y};
                     let max = Pos2{ x: x + self.max_w, y: y + self.max_h };
-                    //let texture: egui::TextureHandle = ui.ctx().load_texture("page_{c}_{r}", self.c_imgs[*v].clone(), Default::default());
+                    let angle = self.rotation.angle();
+
                     let texture = textures[*v].clone();
                     let size = texture.size_vec2();
                     let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
                     let rect = egui::Rect{ min: min, max: max};
-                    let img = egui::Image::new(sized_texture)
-                        .rotate(self.rotation.angle(), egui::Vec2::splat(0.5))
-                        .paint_at(&ui, rect);
+                    let mut img = egui::Image::new(sized_texture)
+                        .rotate(angle, egui::Vec2::splat(0.0));
+
+                    if self.mirrored {
+						img = img.clone().uv(egui::Rect::from_min_max(
+							egui::pos2(0.0, 1.0),
+							egui::pos2(1.0, 0.0),
+						));
+                    }
+                    img.paint_at(&ui, rect);
 
 
                 }
             }
         }
+
+        /*
+let box_center = egui::Pos2::new(0.0, 0.0);
+let box_size = egui::Vec2::new(100.0, 100.0);
+let box_rect = egui::Rect::from_center_size(box_center, box_size);
+let painter = ui.painter();
+painter.rect_filled(
+	box_rect,
+	egui::CornerRadius::ZERO,
+	egui::Color32::from_rgb(70, 120, 200), // Blue color
+);
+        */
+
         if resize {
             println!("TODO resize");
         }
     }
 
-    pub fn ui_rotation(ui: &mut Ui, canvas: &mut Canvas) {
+    pub fn ui_rotation(ui: &mut Ui, canvas: &mut Canvas) -> (Rotation, Rotation) {
         ui.label("Rotation");
+        let before_rotation = canvas.rotation;
         egui::ComboBox::from_id_salt("canvas_rotation")
             .selected_text(format!("{:?}", canvas.rotation.clone() as i32))
             .show_ui(ui, |ui| {
@@ -381,6 +483,37 @@ impl Canvas {
                 ui.selectable_value(&mut canvas.rotation, Rotation::R180, "180");
                 ui.selectable_value(&mut canvas.rotation, Rotation::R270, "270");
             });
-        
+        (before_rotation, canvas.rotation)
+    }
+
+    pub fn ui_invert(ui: &mut Ui, canvas: &mut Canvas) {
+        let before_invert = canvas.invert;
+        ui.add(egui::Checkbox::new(&mut canvas.invert, "Invert"));
+        if before_invert != canvas.invert {
+            if let Some(pdf) = &canvas.pdf {
+                pdf.lock().unwrap().set_needs_update(true);
+            }
+        }
+    }
+    pub fn ui_mirrored(ui: &mut Ui, canvas: &mut Canvas) {
+        //TODO: speed up by only refreshing layout rather than all images
+        let before_mirrored = canvas.mirrored;
+        ui.add(egui::Checkbox::new(&mut canvas.mirrored, "Mirrored"));
+        if before_mirrored != canvas.mirrored {
+            if let Some(pdf) = &canvas.pdf {
+                pdf.lock().unwrap().set_needs_update(true);
+            }
+        }
+    }
+
+    pub fn ui_min_line_width(ui: &mut Ui, canvas: &mut Canvas) {
+        let before_mlw = canvas.min_line_width;
+        ui.label("Min Line Width");
+        ui.add(egui::DragValue::new(&mut canvas.min_line_width).speed(1.0).range(1..=30));
+        if before_mlw != canvas.min_line_width {
+            if let Some(pdf) = &canvas.pdf {
+                pdf.lock().unwrap().set_needs_update(true);
+            }
+        }
     }
 }
