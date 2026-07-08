@@ -19,7 +19,7 @@ pub enum CanvasType {
 pub struct Canvas {
     canvas_type: CanvasType,
     pdf_layout: Arc<Mutex<PdfLayout>>,
-    pdf: Option<Arc<Pdf>>,
+    pdf: Option<Arc<Mutex<Pdf>>>,
     scale_factor: f32,
     min_line_width: u32,
     invert: bool,
@@ -67,15 +67,15 @@ impl Canvas {
         }
     }
 
-    pub fn set_pdf(&mut self, pdf: Option<Arc<Pdf>>) {
+    pub fn set_pdf(&mut self, pdf: Option<Arc<Mutex<Pdf>>>) {
         self.pdf = pdf;
-        self.recalculate();
+        self.recreate();
     }
 
-    fn recalculate(&mut self) {
+    pub fn recreate(&mut self) {
         if let Some(p) = &self.pdf {
             //self.imgs = p.create_images(Some(1.0), Some(1.0));
-            self.c_imgs = p.create_images(Some(1.0), Some(1.0));
+            self.c_imgs = p.lock().unwrap().create_images(Some(2.0), Some(1.0));
         }
         self.create_layout();
     }
@@ -126,18 +126,9 @@ impl Canvas {
         self.min_line_width = min_line_width;
     }
 
-    pub fn redraw(&self, resize: bool) {
-        // TODO create images
-        println!("TODO");
-        if resize {
-            println!("TODO resize");
-        }
-        // TODO layout images(resize)
-    }
-
     pub fn end_page(&self) -> usize {
         if let Some(p) = &self.pdf {
-            p.page_count()
+            p.lock().unwrap().page_count()
         }
         else {
             1
@@ -212,7 +203,7 @@ impl Canvas {
         };
         let mut cropboxes: Vec<mupdf::Rect> = vec![];
         if let Some(p) = &self.pdf {
-            cropboxes = p.get_cropboxes().clone();
+            cropboxes = p.lock().unwrap().get_cropboxes().clone();
         }
 
         for (_r, col) in current_layout.iter().enumerate() {

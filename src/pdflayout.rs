@@ -21,7 +21,7 @@ pub struct PdfLayout {
     rows: usize,
     custom_layout: LayoutT,
     custom_layout_open: bool,
-    pdf: Option<Arc<Pdf>>,
+    pdf: Option<Arc<Mutex<Pdf>>>,
     c_imgs: Vec<egui::ColorImage>,
     pub needs_update: bool,
 }
@@ -59,10 +59,10 @@ impl PdfLayout {
 		}
     }
 
-    pub fn set_pdf(&mut self, pdf: Option<Arc<Pdf>>) {
+    pub fn set_pdf(&mut self, pdf: Option<Arc<Mutex<Pdf>>>) {
         self.pdf = pdf;
         if let Some(p) = self.pdf.clone() {
-            self.c_imgs = p.create_images(Some(0.1), Some(1.0));
+            self.c_imgs = p.lock().unwrap().create_images(Some(0.1), Some(1.0));
         }
         else {
             self.c_imgs = Vec::new();
@@ -91,7 +91,6 @@ impl PdfLayout {
 
     pub fn set_num_pages(&mut self, num_pages: usize) {
         self.num_pages = num_pages;
-        self.set_end_page(num_pages);
     }
 
     pub fn set_end_page(&mut self, end_page: usize) {
@@ -139,7 +138,7 @@ impl PdfLayout {
                 .show(ui, |ui| {
                     let before_type = pdf_layout.layout_type;
                     ui.label("Layout");
-                    egui::ComboBox::from_label("")
+                    egui::ComboBox::from_id_salt("pdf_layout_type")
                         .selected_text(format!("{:?}", pdf_layout.layout_type))
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut pdf_layout.layout_type, LayoutType::Columns, "Columns");
@@ -285,7 +284,7 @@ impl PdfLayout {
                                                     let ub = egui::UiBuilder::default().max_rect(resp.rect);
                                                     ui.scope_builder(ub.clone(), |ui| {
                                                         ui.centered_and_justified(|ui| {
-                                                            ui.label(egui::RichText::new(format!("{}", *i + 1)).size(30.0).color(egui::Color32::WHITE));
+                                                            ui.label(egui::RichText::new(format!("{}", *i + 1)).size(30.0).color(egui::Color32::GREEN));
                                                         });
                                                     });
                                                     ui.scope_builder(ub.clone(), |ui| {

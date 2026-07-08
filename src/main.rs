@@ -9,7 +9,7 @@ use xxhash_rust::xxh3::xxh3_64;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use egui::Rect;
+use egui::{Rect, Ui, Grid, Modal, Id};
 use serde::Deserialize;
 use anyhow::{Result, Context as _};
 
@@ -20,7 +20,6 @@ use mupdf::pixmap::Pixmap;
 use mupdf::matrix::Matrix;
 use std::time::{Duration, Instant};
 use argh::FromArgs;
-
 
 mod pdf;
 use pdf::*;
@@ -38,8 +37,8 @@ fn main() -> Result<()> {
 	let args: Args = argh::from_env();
     env_logger::init(); // Log to stderr (if you run with `RUST_LOG=debug`).
 
-	let config: Settings = confy::load("ProjectorView", None)?;
-    println!("{:?}", config);
+	let config: Settings = confy::load("ProjectorView", None).unwrap_or_default();
+    //println!("{:?}", config);
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([config.geometry.width, config.geometry.height]),
@@ -70,7 +69,7 @@ struct Args {
 struct ProjectorView {
     name: String,
     //scale_factor: f32,
-    pdf: Option<Arc<Pdf>>,
+    pdf: Option<Arc<Mutex<Pdf>>>,
     preview_canvas: Canvas,
     preview_scene_rect: Rect,
     projected_canvas: Option<Canvas>,
@@ -81,6 +80,7 @@ struct ProjectorView {
     filepath: Option<String>,
     filehash: Option<String>,
     pdf_layout: Arc<Mutex<PdfLayout>>,
+    calibrate_open: bool,
 }
 
 impl ProjectorView {
@@ -100,6 +100,7 @@ impl ProjectorView {
             filepath: None,
             filehash: None,
             pdf_layout,
+            calibrate_open: false,
         };
         if let Some(filepath) = args.filepath {
             s.load_pdf(&filepath);
@@ -115,9 +116,9 @@ impl ProjectorView {
         self.filehash = Some(filehash);
         self.pdf_config = Some(pdf_config);
 
-        let pdf = Pdf::new(filepath.to_string());
-        self.pdf = Some(Arc::new(pdf));
-        let num_pages = self.pdf.as_ref().unwrap().page_count();
+        let pdf = Pdf::new(filepath.to_string(), self.pdf_config.as_ref().unwrap().trim_unit.clone(), self.pdf_config.as_ref().unwrap().trims.clone());
+        self.pdf = Some(Arc::new(Mutex::new(pdf)));
+        let num_pages = self.pdf.as_ref().unwrap().lock().unwrap().page_count();
         self.load_pdf_config();
 
 
@@ -165,6 +166,11 @@ impl ProjectorView {
         let config_name = self.get_pdf_config_name();
         if let Some(pdf_config) = &mut self.pdf_config {
             if let Some(pdf) = &self.pdf {
+                let p = pdf.lock().unwrap();
+                let mut layer_configs = Vec::new();
+                for layer in &p.get_doc().layer_ui_configs() {
+                    layer_configs.push(layer.into());
+                }
                 pdf_config.update(
                     pdf_layout.get_layout_type(),
                     pdf_layout.get_start_page(),
@@ -172,11 +178,12 @@ impl ProjectorView {
                     pdf_layout.get_columns(),
                     pdf_layout.get_rows(),
                     pdf_layout.get_custom_layout(),
-                    pdf.get_trim_unit(),
-                    pdf.get_trims(),
+                    p.get_trim_unit(),
+                    p.get_trims(),
+                    layer_configs,
                 );
-                let x = confy::store(&config_name, None, pdf_config);
-                println!("{:?}", x);
+                let _ = confy::store(&config_name, None, pdf_config);
+                //println!("{:?}", x);
             }
         }
     }
@@ -191,9 +198,16 @@ impl ProjectorView {
         pdf_layout.set_columns(pdf_config.columns);
         pdf_layout.set_rows(pdf_config.rows);
         pdf_layout.set_custom_layout(pdf_config.custom_layout.clone());
-        if let Some(_pdf) = &self.pdf {
-         //   pdf.set_trim_unit(pdf_config.trim_unit);
-         //   pdf.set_trims(pdf_config.trims);
+        if let Some(pdf) = &self.pdf {
+            pdf.lock().unwrap().set_trim_unit(pdf_config.trim_unit);
+            pdf.lock().unwrap().set_trims(pdf_config.trims);
+            if !pdf_config.layer_configs.is_empty() {
+                let mut layer_configs = pdf.lock().unwrap().get_doc().layer_ui_configs();
+                for (i, l) in pdf_config.layer_configs.into_iter().enumerate() {
+                    layer_configs[i].selected = l.selected;
+                }
+                pdf.lock().unwrap().get_doc().set_layer_ui_configs(layer_configs);
+            }
         }
 
     }
@@ -213,32 +227,32 @@ impl eframe::App for ProjectorView {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
 
         self.check_resizing(ctx);
+        let mut update = false;
         if self.pdf_layout.lock().unwrap().get_needs_update() {
+            update = true;
             self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
             if let Some(proj_canvas) = &mut self.projected_canvas {
                 self.projected_scene_rect = proj_canvas.calc_scene_rect();
             }
-            self.pdf_layout.lock().unwrap().set_needs_update(false);
+        }
+        self.pdf_layout.lock().unwrap().set_needs_update(false);
+        if let Some(pdf) = &self.pdf {
+            if pdf.lock().unwrap().get_needs_update() {
+                update = true;
+                self.preview_canvas.recreate();
+                if let Some(proj_canvas) = &mut self.projected_canvas {
+                    proj_canvas.recreate();
+                }
+            }
+            pdf.lock().unwrap().set_needs_update(false);
+        }
 
-            if let Some(filepath) = self.filepath.clone() {
-                let pdf_layout = self.pdf_layout.lock().unwrap();
-                let layout_config = LayoutConfig{
-                    layout_type: pdf_layout.get_layout_type(),
-                    start_page: pdf_layout.get_start_page(),
-                    end_page: pdf_layout.get_end_page(),
-                    columns: pdf_layout.get_columns(),
-                    rows: pdf_layout.get_rows(),
-                    custom_layout: pdf_layout.get_custom_layout(),
-                };
-                println!("should be storing for filepath");
-                println!("{:?}", layout_config);
-                println!("{:?}", filepath);
-                self.config.layouts.insert(filepath, layout_config);
-                println!("{:?}", self.config);
-                let x = confy::store("ProjectorView", None, &self.config);
-                drop(pdf_layout);
+
+        if update {
+            //if let Some(filepath) = self.filepath.clone() {
+            if self.filepath.is_some() {
+                let _ = confy::store("ProjectorView", None, &self.config);
                 self.set_pdf_config();
-                println!("{:?}", x);
             }
         }
 
@@ -265,31 +279,58 @@ impl eframe::App for ProjectorView {
         egui::SidePanel::left("Left").show(ctx, |ui| {
             
             ui.heading("ProjectorView");
-            if self.pdf.is_some() {
+            if let Some(pdf) = &self.pdf {
+                Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
                 PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap());
+                Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
+
+                if ui.button("Calibrate").clicked() {
+                    self.calibrate_open = true;
+                }
+                if self.calibrate_open {
+                    let _ = Modal::new(Id::new("Calibrate")).show(ui.ctx(), |ui| {
+                        let before_config = self.config.clone();
+                        ui.heading("Preferences");
+                        egui::ComboBox::from_id_salt("pdf_layout_type")
+                            .selected_text(format!("{:?}", self.config.calibration.unit))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.config.calibration.unit, CalibrationUnit::Mms, "mms");
+                                ui.selectable_value(&mut self.config.calibration.unit, CalibrationUnit::Inches, "inches");
+
+                        });
+                        match self.config.calibration.unit {
+                            CalibrationUnit::Mms => {
+                                ui.add(egui::DragValue::new(&mut self.config.calibration.width_mm).speed(1.0).range(10..=4000));
+
+                            }
+                            CalibrationUnit::Inches => {
+                                ui.horizontal(|ui| {
+                                    ui.add(egui::DragValue::new(&mut self.config.calibration.width_in_n).speed(1.0).range(10..=4000));
+                                    egui::ComboBox::from_id_salt("calibration_width_in_p")
+                                        .selected_text(format!("{:?}/8", self.config.calibration.width_in_p))
+                                        .show_ui(ui, |ui| {
+                                            for i in 1..8 {
+                                                ui.selectable_value(&mut self.config.calibration.width_in_p, i, format!("{}/8", i));
+                                            }
+
+                                    });
+                                });
+                            }
+                        }
+                        if before_config != self.config {
+                            let _ = confy::store("ProjectorView", None, &self.config);
+                        }
+                        if ui.button("Save").clicked() {
+                            self.calibrate_open = false;
+                        };
+                    });
+                }
             }
 
-            /*
-            ui.horizontal(|ui| {
-                let name_label = ui.label("Your name: ");
-                ui.text_edit_singleline(&mut self.name)
-                    .labelled_by(name_label.id);
-            });
-            */
         });
         egui::CentralPanel::default().show(ctx, |ui| {
-            //let mut preview: Canvas = Canvas::new(CanvasType::Preview);
             //ctx.set_pixels_per_point(1.0);
             self.preview_canvas.draw(ui, &mut self.preview_scene_rect);
-            //ui.add(egui::Slider::new(&mut self.age, 0..=120).text("age"));
-            //if ui.button("Increment").clicked() {
-            //    self.age += 1;
-            //}
-            //ui.label(format!("Hello '{}', age {}", self.name, self.age));
-
-            //ui.image(egui::include_image!(
-            //    "../../../crates/egui/assets/ferris.png"
-            //));
         });
     }
 }
