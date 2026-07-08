@@ -3,6 +3,10 @@
 
 use eframe::{egui, App, Frame};
 use egui_file::FileDialog;
+use std::fs::File;
+use std::io::Read;
+use xxhash_rust::xxh3::xxh3_64; 
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use egui::Rect;
@@ -14,6 +18,9 @@ use mupdf::document::Document;
 use mupdf::page::Page;
 use mupdf::pixmap::Pixmap;
 use mupdf::matrix::Matrix;
+use std::time::{Duration, Instant};
+use argh::FromArgs;
+
 
 mod pdf;
 use pdf::*;
@@ -28,9 +35,11 @@ mod pdflayout;
 use pdflayout::*;
 
 fn main() -> Result<()> {
+	let args: Args = argh::from_env();
     env_logger::init(); // Log to stderr (if you run with `RUST_LOG=debug`).
 
 	let config: Settings = confy::load("ProjectorView", None)?;
+    println!("{:?}", config);
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([config.geometry.width, config.geometry.height]),
@@ -43,11 +52,19 @@ fn main() -> Result<()> {
             // This gives us image support:
             egui_extras::install_image_loaders(&cc.egui_ctx);
 
-            Ok(Box::new(ProjectorView::new(config)))
+            Ok(Box::new(ProjectorView::new(config, args)))
         }),
     )
 	.unwrap();
 	Ok(())
+}
+
+#[derive(FromArgs)]
+/// ProjectorView
+struct Args {
+    /// an optional filepath to open
+    #[argh(option)]
+    filepath: Option<String>,
 }
 
 struct ProjectorView {
@@ -60,12 +77,14 @@ struct ProjectorView {
     projected_scene_rect: Rect,
 	last_size: Option<Rect>,
     config: Settings,
-    filename: Option<String>,
+    pdf_config: Option<PdfSettings>,
+    filepath: Option<String>,
+    filehash: Option<String>,
     pdf_layout: Arc<Mutex<PdfLayout>>,
 }
 
 impl ProjectorView {
-    fn new(config: Settings) -> Self {
+    fn new(config: Settings, args: Args) -> Self {
         let pdf_layout: Arc<Mutex<PdfLayout>> = Default::default();
         Self {
             name: "ProjectorView".to_owned(),
@@ -77,7 +96,9 @@ impl ProjectorView {
             projected_scene_rect: Rect::ZERO,
             last_size: None,
             config,
-            filename: None,
+            pdf_config: None,
+            filepath: None,
+            filehash: None,
             pdf_layout,
         }
     }
@@ -107,6 +128,60 @@ impl ProjectorView {
             self.last_size = Some(current_size);
         }
     }
+
+    fn get_pdf_config_name(&self) -> String {
+        if let Some(filehash) = &self.filehash {
+            return format!("ProjectorView-{}", filehash);
+        }
+        return "ProjectorView-".to_string();
+    }
+
+    fn set_pdf_config(&mut self) {
+        let pdf_layout = self.pdf_layout.lock().unwrap();
+        let config_name = self.get_pdf_config_name();
+        if let Some(pdf_config) = &mut self.pdf_config {
+            if let Some(pdf) = &self.pdf {
+                pdf_config.update(
+                    pdf_layout.get_layout_type(),
+                    pdf_layout.get_start_page(),
+                    pdf_layout.get_end_page(),
+                    pdf_layout.get_columns(),
+                    pdf_layout.get_rows(),
+                    pdf_layout.get_custom_layout(),
+                    pdf.get_trim_unit(),
+                    pdf.get_trims(),
+                );
+                let x = confy::store(&config_name, None, pdf_config);
+                println!("{:?}", x);
+            }
+        }
+    }
+
+    fn load_pdf_config(&mut self) {
+        let config_name = self.get_pdf_config_name();
+        let pdf_config: PdfSettings  = confy::load(&config_name, None).unwrap_or_default();
+        let mut pdf_layout = self.pdf_layout.lock().unwrap();
+        pdf_layout.set_layout_type(pdf_config.layout_type);
+        pdf_layout.set_start_page(pdf_config.start_page);
+        pdf_layout.set_end_page(pdf_config.end_page);
+        pdf_layout.set_columns(pdf_config.columns);
+        pdf_layout.set_rows(pdf_config.rows);
+        pdf_layout.set_custom_layout(pdf_config.custom_layout.clone());
+        if let Some(_pdf) = &self.pdf {
+         //   pdf.set_trim_unit(pdf_config.trim_unit);
+         //   pdf.set_trims(pdf_config.trims);
+        }
+
+    }
+}
+
+fn hash_file_xxhash(filepath: &str) -> Result<u64, std::io::Error> {
+    let mut file = File::open(filepath)?;
+    let mut buffer = Vec::new();
+    file.read_to_end(&mut buffer)?;
+    let hash_value = xxh3_64(&buffer); 
+
+    Ok(hash_value)
 }
 
 impl eframe::App for ProjectorView {
@@ -121,18 +196,25 @@ impl eframe::App for ProjectorView {
             }
             self.pdf_layout.lock().unwrap().set_needs_update(false);
 
-            if let Some(filename) = self.filename.clone() {
+            if let Some(filepath) = self.filepath.clone() {
                 let pdf_layout = self.pdf_layout.lock().unwrap();
                 let layout_config = LayoutConfig{
+                    layout_type: pdf_layout.get_layout_type(),
                     start_page: pdf_layout.get_start_page(),
                     end_page: pdf_layout.get_end_page(),
                     columns: pdf_layout.get_columns(),
                     rows: pdf_layout.get_rows(),
                     custom_layout: pdf_layout.get_custom_layout(),
                 };
-                self.config.layouts.insert(filename, layout_config);
-                let _ = confy::store("ProjectorView", None, &self.config);
+                println!("should be storing for filepath");
+                println!("{:?}", layout_config);
+                println!("{:?}", filepath);
+                self.config.layouts.insert(filepath, layout_config);
+                println!("{:?}", self.config);
+                let x = confy::store("ProjectorView", None, &self.config);
                 drop(pdf_layout);
+                self.set_pdf_config();
+                println!("{:?}", x);
             }
         }
 
@@ -144,24 +226,21 @@ impl eframe::App for ProjectorView {
                                 .add_filter("Text Files", &["pdf"]).pick_file() {
                             println!("Selected file: {:?}", path_buf);
                             if let Some(path) = path_buf.to_str() {
-                                self.filename = Some(path.to_string());
+                                self.filepath = Some(path.to_string());
+                                let filehash = hash_file_xxhash(path).unwrap().to_string();
+                                let pdf_config: PdfSettings = confy::load(format!("ProjectorView-{}", filehash).as_str(), None).unwrap();
+                                self.filehash = Some(filehash);
+                                self.pdf_config = Some(pdf_config);
+
                                 let pdf = Pdf::new(path.to_string());
                                 self.pdf = Some(Arc::new(pdf));
                                 let num_pages = self.pdf.as_ref().unwrap().page_count();
+                                self.load_pdf_config();
 
 
                                 let _ = &self.pdf_layout.lock().unwrap().set_num_pages(num_pages);
                                 let _ = &self.pdf_layout.lock().unwrap().set_pdf(self.pdf.clone());
                                 self.preview_canvas.set_pdf(self.pdf.clone());
-                                if let Some(layout_config) = self.config.layouts.get(path) {
-                                    let mut pdf_layout = self.pdf_layout.lock().unwrap();
-                                    pdf_layout.set_start_page(layout_config.start_page);
-                                    pdf_layout.set_end_page(layout_config.end_page);
-                                    pdf_layout.set_columns(layout_config.columns);
-                                    pdf_layout.set_rows(layout_config.rows);
-                                    pdf_layout.set_custom_layout(layout_config.custom_layout.clone());
-                                    drop(pdf_layout);
-                                }
                                 self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
                             }
                         }
@@ -177,7 +256,9 @@ impl eframe::App for ProjectorView {
         egui::SidePanel::left("Left").show(ctx, |ui| {
             
             ui.heading("ProjectorView");
-            PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap());
+            if self.pdf.is_some() {
+                PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap());
+            }
 
             /*
             ui.horizontal(|ui| {

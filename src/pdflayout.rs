@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // hide console window on Windows in release
 #![allow(unused_imports)]
 
+use serde::{Serialize, Deserialize};
 use eframe::{egui, App, Frame};
 use egui::{Rect, Ui, Grid, Modal, Id};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use crate::*;
 
 type LayoutT = Vec<Vec<Option<usize>>>;
@@ -24,12 +26,16 @@ pub struct PdfLayout {
     pub needs_update: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Copy)]
+#[derive(Debug, Clone, PartialEq, Copy, Serialize, Deserialize)]
 pub enum LayoutType {
     Columns,
     Rows,
     Custom,
 }
+impl Default for LayoutType {
+        fn default() -> Self { LayoutType::Columns }
+}
+
 impl Default for PdfLayout {
     fn default() -> Self {
         Self::new()
@@ -75,6 +81,14 @@ impl PdfLayout {
         return self.custom_layout.clone();
     }
 
+    pub fn get_layout_type(&self) -> LayoutType {
+        return self.layout_type;
+    }
+
+    pub fn set_layout_type(&mut self, layout_type: LayoutType) {
+        self.layout_type = layout_type;
+    }
+
     pub fn set_num_pages(&mut self, num_pages: usize) {
         self.num_pages = num_pages;
         self.set_end_page(num_pages);
@@ -118,7 +132,7 @@ impl PdfLayout {
 
     pub fn ui_pdf_layout(ui: &mut Ui, pdf_layout: &mut PdfLayout) {
         ui.group(|ui| {
-            egui::Grid::new("my_grid")
+            egui::Grid::new("layout_grid")
                 .num_columns(2)
                 .spacing([40.0, 4.0])
                 .striped(true)
@@ -177,7 +191,7 @@ impl PdfLayout {
                         },
 
                     }
-                    if before_rows != pdf_layout.rows || before_columns != pdf_layout.columns || before_start_page != pdf_layout.start_page || before_end_page != pdf_layout.end_page {
+                    if before_rows != pdf_layout.rows || before_columns != pdf_layout.columns || before_start_page != pdf_layout.start_page || before_end_page != pdf_layout.end_page || before_type != pdf_layout.layout_type {
                         pdf_layout.needs_update = true;
                     }
                 }
@@ -217,7 +231,9 @@ impl PdfLayout {
 									egui::ScrollArea::vertical()
 										.auto_shrink([true, false]) // Keeps scroll area from shrinking to content
 										.show(ui, |ui| {
-											for (i, img) in pdf_layout.c_imgs.iter().enumerate() {
+
+
+											for (i, _img) in pdf_layout.c_imgs.iter().enumerate() {
                                                 let texture: egui::TextureHandle = ui.ctx().load_texture("page_{i}", pdf_layout.c_imgs[i].clone(), Default::default());
                                                 let size = texture.size_vec2();
                                                 let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
@@ -248,8 +264,8 @@ impl PdfLayout {
                     ui.group(|ui| {
                         if pdf_layout.c_imgs.len() > 0 {
                             egui::Grid::new("layout_grid").show(ui, |ui| {
-                                for (r, row) in pdf_layout.custom_layout.iter_mut().enumerate() {
-                                    for (c, v) in row.iter_mut().enumerate() {
+                                for (_, row) in pdf_layout.custom_layout.iter_mut().enumerate() {
+                                    for (_, v) in row.iter_mut().enumerate() {
                                         let mut c_img = pdf_layout.c_imgs[0].clone();
                                         if let Some(i) = v {
                                             c_img = pdf_layout.c_imgs[*i as usize].clone();
