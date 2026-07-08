@@ -384,15 +384,15 @@ fn hash_file_xxhash(filepath: &str) -> Result<u64, std::io::Error> {
 
 impl eframe::App for ProjectorView {
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
 
         let display_infos = DisplayInfo::all().unwrap();
         self.set_display_info();
 
-        self.check_resizing(ctx);
-        self.check_updating(ctx);
+        self.check_resizing(ui.ctx());
+        self.check_updating(ui.ctx());
 
-        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+        egui::Panel::top("menu_bar").show_inside(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 self.ui_menu(ui);
             });
@@ -400,15 +400,15 @@ impl eframe::App for ProjectorView {
         });
         
         if self.layout_textures.len() == 0 {
-            self.layout_textures = self.pdf_layout.lock().unwrap().get_textures(ctx);
+            self.layout_textures = self.pdf_layout.lock().unwrap().get_textures(ui.ctx());
         }
         if self.preview_textures.len() == 0 {
-            self.preview_textures = self.preview_canvas.get_textures(ctx);
+            self.preview_textures = self.preview_canvas.get_textures(ui.ctx());
         }
         if self.projected_textures.len() == 0 {
-            self.projected_textures = self.projected_canvas.get_textures(ctx);
+            self.projected_textures = self.projected_canvas.get_textures(ui.ctx());
         }
-        egui::SidePanel::left("Left").show(ctx, |ui| {
+        egui::Panel::left("Left").show_inside(ui, |ui| {
             
             if let Some(pdf) = &self.pdf {
                 Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
@@ -443,7 +443,7 @@ impl eframe::App for ProjectorView {
             }
 
         });
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_inside(ui, |ui| {
             self.preview_canvas.draw(ui, &mut self.preview_scene_rect, &self.preview_textures);
             if let Some(r) = self.preview_canvas.connected_scene_rect {
                 self.projected_scene_rect = r;
@@ -465,19 +465,19 @@ impl eframe::App for ProjectorView {
             //ctx.send_viewport_cmd_to(v_id, egui::ViewportCommand::Fullscreen(true));
 
 
-            ctx.show_viewport_immediate(
+            ui.ctx().show_viewport_immediate(
                 v_id,
                 v_builder,
                     //.with_inner_size([200.0, 100.0]),
-                |ctx, _class| {
-                    egui_extras::install_image_loaders(ctx);
+                |ui, _class| {
+                    egui_extras::install_image_loaders(ui.ctx());
 
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::CentralPanel::default().show_inside(ui, |ui| {
                         self.projected_canvas.draw(ui, &mut self.projected_scene_rect, &self.projected_textures);
                         self.connect_preview_to_projected();
                     });
 
-                    if ctx.input(|i| i.viewport().close_requested()) {
+                    if ui.ctx().input(|i| i.viewport().close_requested()) {
                         self.projection_screen = None;
                     }
                 },
