@@ -2,13 +2,14 @@
 use eframe::{egui, App, Frame};
 use egui::{Scene, Ui, Pos2};
 use std::time::{Duration, Instant};
+use rayon::prelude::*;
 
 use crate::*;
 
 type LayoutT = Vec<Vec<Option<usize>>>;
 
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum CanvasType {
     Preview,
     Projection,
@@ -78,6 +79,7 @@ pub struct Canvas {
     num_rows: usize,
     pub connected_scene_rect: Option<egui::Rect>,
     connected_scene_rotation: Rotation,
+    show_projection_handle: bool,
 }
 
 impl Default for Canvas {
@@ -100,6 +102,7 @@ impl Default for Canvas {
             num_rows: 0,
             connected_scene_rect: None,
             connected_scene_rotation: Rotation::R0,
+            show_projection_handle: false,
         }
     }
 }
@@ -181,7 +184,7 @@ impl Canvas {
             if self.pdf.is_some() {
                 self.layout_images(ui, false, textures);
 
-                if let Some(connected_rect) = self.connected_scene_rect {
+                if let Some(connected_rect) = self.connected_scene_rect && self.show_projection_handle {
                     // the handle needs to be propotional to the width of the scene or it will get
                     // too big/small
                     //let radius = w / 150.0; 
@@ -392,15 +395,16 @@ impl Canvas {
     }
 
     pub fn get_textures(&self, ctx: &egui::Context) -> Vec<egui::TextureHandle> {
-        let mut textures: Vec<egui::TextureHandle> = Vec::new();
-        for (i, img) in self.c_imgs.iter().enumerate() {
-            let id = match self.canvas_type {
-                CanvasType::Preview => format!("preview_page_{i}"),
-                CanvasType::Projection => format!("projection_page_{i}"),
-            };
-            let texture: egui::TextureHandle = ctx.load_texture(id, img.clone(), Default::default());
-            textures.push(texture);
-        }
+        let canvas_type = self.canvas_type;
+        let textures: Vec<egui::TextureHandle> = (&self.c_imgs).into_par_iter()
+            .enumerate()
+            .map(|(i, img)| {
+                let id = match canvas_type {
+                    CanvasType::Preview => format!("preview_page_{i}"),
+                    CanvasType::Projection => format!("projection_page_{i}"),
+                };
+                return ctx.load_texture(id, img.clone(), Default::default());
+            }).collect();
         return textures;
     }
 
@@ -455,18 +459,6 @@ impl Canvas {
             }
         }
 
-        /*
-let box_center = egui::Pos2::new(0.0, 0.0);
-let box_size = egui::Vec2::new(100.0, 100.0);
-let box_rect = egui::Rect::from_center_size(box_center, box_size);
-let painter = ui.painter();
-painter.rect_filled(
-	box_rect,
-	egui::CornerRadius::ZERO,
-	egui::Color32::from_rgb(70, 120, 200), // Blue color
-);
-        */
-
         if resize {
             println!("TODO resize");
         }
@@ -484,6 +476,10 @@ painter.rect_filled(
                 ui.selectable_value(&mut canvas.rotation, Rotation::R270, "270");
             });
         (before_rotation, canvas.rotation)
+    }
+
+    pub fn ui_show_projection_handle(ui: &mut Ui, canvas: &mut Canvas) {
+        ui.add(egui::Checkbox::new(&mut canvas.show_projection_handle, "Show projection handle"));
     }
 
     pub fn ui_invert(ui: &mut Ui, canvas: &mut Canvas) {

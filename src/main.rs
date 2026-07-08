@@ -344,6 +344,8 @@ impl eframe::App for ProjectorView {
                 PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
                 Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
                 ui.group(|ui| {
+                    ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
+
                     let (before, after) = Canvas::ui_rotation(ui, &mut self.projected_canvas);
                     if before != after  {
                         let newpos = self.projected_scene_rect.center();
@@ -355,6 +357,7 @@ impl eframe::App for ProjectorView {
                     Canvas::ui_invert(ui, &mut self.projected_canvas);
                     Canvas::ui_mirrored(ui, &mut self.projected_canvas);
                     Canvas::ui_min_line_width(ui, &mut self.projected_canvas);
+                    Canvas::ui_show_projection_handle(ui, &mut self.preview_canvas);
                 });
 
                 if ui.button("Calibrate").clicked() {

@@ -124,12 +124,7 @@ impl Pdf {
 
         let mut matrix: Matrix = Matrix::IDENTITY;
         if let Some(s) = scale_factor {
-           // if mirrored {
-            //    matrix.scale(0.0 - s, s);
-           // }
-            //else {
-                matrix.scale(s, s);
-            //}
+            matrix.scale(s, s);
         }
         let c_imgs: Vec<egui::ColorImage> = (&self.display_lists).into_par_iter()
             .map(|display_list| {
@@ -201,6 +196,12 @@ impl Pdf {
         let before_trim_unit = pdf.trim_unit;
         let before_trims = pdf.trims;
         ui.group(|ui| {
+            ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
+            let speed = match pdf.trim_unit {
+                TrimUnit::Pixels => 1.0,
+                TrimUnit::Cms => 0.01,
+                TrimUnit::Inches => 0.01,
+            };
             egui::Grid::new("trim_grid")
                 .num_columns(2)
                 .spacing([20.0, 4.0])
@@ -219,19 +220,19 @@ impl Pdf {
                     ui.end_row();
 
                     Pdf::right_label(ui, "Left");
-                    ui.add(egui::DragValue::new(&mut pdf.trims.left).speed(1.0));
+                    ui.add(egui::DragValue::new(&mut pdf.trims.left).speed(speed));
                     ui.end_row();
 
                     Pdf::right_label(ui, "Right");
-                    ui.add(egui::DragValue::new(&mut pdf.trims.right).speed(1.0));
+                    ui.add(egui::DragValue::new(&mut pdf.trims.right).speed(speed));
                     ui.end_row();
 
                     Pdf::right_label(ui, "Top");
-                    ui.add(egui::DragValue::new(&mut pdf.trims.top).speed(1.0));
+                    ui.add(egui::DragValue::new(&mut pdf.trims.top).speed(speed));
                     ui.end_row();
 
                     Pdf::right_label(ui, "Bottom");
-                    ui.add(egui::DragValue::new(&mut pdf.trims.bottom).speed(1.0));
+                    ui.add(egui::DragValue::new(&mut pdf.trims.bottom).speed(speed));
                 });
         });
         if (before_trim_unit != pdf.trim_unit) || (before_trims != pdf.trims) {
@@ -244,7 +245,8 @@ impl Pdf {
         let mut layers = doc.layer_ui_configs();
         let before_layers = layers.clone();
         ui.group(|ui| {
-           egui::Grid::new("layer_grid")
+            ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
+            egui::Grid::new("layer_grid")
                .num_columns(2)
                .spacing([20.0, 4.0])
                .striped(true)

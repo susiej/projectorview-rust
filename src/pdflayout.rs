@@ -7,6 +7,7 @@ use egui::{Rect, Ui, Grid, Modal, Id};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use crate::*;
+use rayon::prelude::*;
 
 type LayoutT = Vec<Vec<Option<usize>>>;
 //type LayoutRow = Vec<Option<usize>>;
@@ -72,12 +73,20 @@ impl PdfLayout {
     }
 
     pub fn get_textures(&self, ctx: &egui::Context) -> Vec<egui::TextureHandle> {
+        /*
         let mut textures: Vec<egui::TextureHandle> = Vec::new();
         for (i, img) in self.c_imgs.iter().enumerate() {
             let id = format!("layout_page_{i}");
             let texture: egui::TextureHandle = ctx.load_texture(id, img.clone(), Default::default());
             textures.push(texture);
         }
+        */
+        let textures: Vec<egui::TextureHandle> = (&self.c_imgs).into_par_iter()
+            .enumerate()
+            .map(|(i, img)| {
+                let id = format!("layout_page_{i}");
+                return ctx.load_texture(id, img.clone(), Default::default());
+            }).collect();
         return textures;
     }
 
@@ -143,6 +152,7 @@ impl PdfLayout {
 
     pub fn ui_pdf_layout(ui: &mut Ui, pdf_layout: &mut PdfLayout, textures: &Vec<egui::TextureHandle>) {
         ui.group(|ui| {
+            ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
             egui::Grid::new("layout_grid")
                 .num_columns(2)
                 .spacing([40.0, 4.0])
@@ -245,7 +255,6 @@ impl PdfLayout {
 										.auto_shrink([true, false]) // Keeps scroll area from shrinking to content
 										.show(ui, |ui| {
 
-
 											for (i, texture) in textures.iter().enumerate() {
                                                 //let texture: egui::TextureHandle = ui.ctx().load_texture("page_{i}", pdf_layout.c_imgs[i].clone(), Default::default());
                                                 //let texture = textures[i].clone();
@@ -264,7 +273,6 @@ impl PdfLayout {
                                                         ui.label(format!("{}", i + 1));
                                                     });
                                                 });
-
 											}
 										});
                                     ui.add_space(20.0);
