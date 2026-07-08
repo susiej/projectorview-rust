@@ -86,7 +86,7 @@ struct ProjectorView {
 impl ProjectorView {
     fn new(config: Settings, args: Args) -> Self {
         let pdf_layout: Arc<Mutex<PdfLayout>> = Default::default();
-        Self {
+        let mut s = Self {
             name: "ProjectorView".to_owned(),
             //scale_factor: 2.0,
             pdf: None,
@@ -100,7 +100,31 @@ impl ProjectorView {
             filepath: None,
             filehash: None,
             pdf_layout,
+        };
+        if let Some(filepath) = args.filepath {
+            s.load_pdf(&filepath);
         }
+        s
+    }
+
+
+    fn load_pdf(&mut self, filepath: &str) {
+        self.filepath = Some(filepath.to_string());
+        let filehash = hash_file_xxhash(filepath).unwrap().to_string();
+        let pdf_config: PdfSettings = confy::load(format!("ProjectorView-{}", filehash).as_str(), None).unwrap();
+        self.filehash = Some(filehash);
+        self.pdf_config = Some(pdf_config);
+
+        let pdf = Pdf::new(filepath.to_string());
+        self.pdf = Some(Arc::new(pdf));
+        let num_pages = self.pdf.as_ref().unwrap().page_count();
+        self.load_pdf_config();
+
+
+        let _ = &self.pdf_layout.lock().unwrap().set_num_pages(num_pages);
+        let _ = &self.pdf_layout.lock().unwrap().set_pdf(self.pdf.clone());
+        self.preview_canvas.set_pdf(self.pdf.clone());
+        self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
     }
 
     fn check_resizing(&mut self, ctx: &egui::Context) {
@@ -226,22 +250,7 @@ impl eframe::App for ProjectorView {
                                 .add_filter("Text Files", &["pdf"]).pick_file() {
                             println!("Selected file: {:?}", path_buf);
                             if let Some(path) = path_buf.to_str() {
-                                self.filepath = Some(path.to_string());
-                                let filehash = hash_file_xxhash(path).unwrap().to_string();
-                                let pdf_config: PdfSettings = confy::load(format!("ProjectorView-{}", filehash).as_str(), None).unwrap();
-                                self.filehash = Some(filehash);
-                                self.pdf_config = Some(pdf_config);
-
-                                let pdf = Pdf::new(path.to_string());
-                                self.pdf = Some(Arc::new(pdf));
-                                let num_pages = self.pdf.as_ref().unwrap().page_count();
-                                self.load_pdf_config();
-
-
-                                let _ = &self.pdf_layout.lock().unwrap().set_num_pages(num_pages);
-                                let _ = &self.pdf_layout.lock().unwrap().set_pdf(self.pdf.clone());
-                                self.preview_canvas.set_pdf(self.pdf.clone());
-                                self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
+                                self.load_pdf(path);
                             }
                         }
                     }
