@@ -7,10 +7,17 @@ edition = "2024"
 rust-version = "1.92"
 
 [dependencies]
+anyhow = "1.0.102"
+confy = "2.0.0"
 eframe = { version = "0.33.3", features = ["default"] }
 egui = "0.33.3"
-egui_extras = { version = "0.33.3", features = ["default", "image", "svg"] }
+egui_extras = { version = "0.33.3", features = ["default", "image", "svg", "svg_text"] }
 egui_file = "0.25.0"
 env_logger = "0.11.9"
-mupdf = { version = "0.6.0", features = ["svg"] }
+mupdf = { version = "0.6.0", features = ["svg"], path = "../mupdf-rs" }
 rfd = "0.17.2"
+serde = { version = "1.0.228", features = ["serde_derive", "derive"] }
+
+[patch.crates-io]
+egui = {path = "../egui/crates/egui" }
+#eframe = {path = "../egui/crates/eframe" }
