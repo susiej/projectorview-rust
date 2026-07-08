@@ -194,6 +194,19 @@ impl Pdf {
         self.doc.page_count().unwrap() as usize
     }
 
+    pub fn is_large_page(&self) -> bool {
+        if self.page_count() == 0 {
+            return false;
+        }
+        let page = self.doc.load_page(0).unwrap();
+        let bounds = page.bounds().unwrap();
+        if bounds.width() > 5000.0 || bounds.height() > 5000.0 {
+            return true;
+        }
+        return false;
+
+    }
+
     pub fn right_label(ui: &mut Ui, label: &str) {
 		ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
 			ui.label(label);

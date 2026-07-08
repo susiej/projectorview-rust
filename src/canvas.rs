@@ -103,7 +103,7 @@ impl Default for Canvas {
             num_rows: 0,
             connected_scene_rect: None,
             connected_scene_rotation: Rotation::R0,
-            show_projection_handle: false,
+            show_projection_handle: true,
         }
     }
 }

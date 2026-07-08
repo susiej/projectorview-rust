@@ -74,6 +74,7 @@ struct ProjectorView {
     preview_scene_rect: Rect,
     projected_canvas: Canvas,
     projected_scene_rect: Rect,
+    layout_scene_rect: Rect,
 	last_size: Option<Rect>,
     config: Settings,
     pdf_config: Option<PdfSettings>,
@@ -97,6 +98,7 @@ impl ProjectorView {
             preview_scene_rect: Rect::ZERO,
             projected_canvas: Canvas::new(CanvasType::Projection, pdf_layout.clone()),
             projected_scene_rect: Rect::ZERO,
+            layout_scene_rect: Rect::ZERO,
             last_size: None,
             config,
             pdf_config: None,
@@ -357,7 +359,7 @@ impl eframe::App for ProjectorView {
             
             if let Some(pdf) = &self.pdf {
                 Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
-                PdfLayout::ui_pdf_layout(ui, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
+                PdfLayout::ui_pdf_layout(ui, &mut self.layout_scene_rect, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
                 Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
                 ui.heading("Projection Image");
                 ui.group(|ui| {
