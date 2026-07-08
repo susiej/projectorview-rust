@@ -82,6 +82,7 @@ pub struct Canvas {
     num_rows: usize,
     pub connected_scene_rect: Option<egui::Rect>,
     connected_scene_rotation: Rotation,
+    connected_canvas_scale_factor: f32,
     show_projection_handle: bool,
     display_info: Option<DisplayInfo>, 
     config: Settings,
@@ -107,6 +108,7 @@ impl Default for Canvas {
             num_rows: 0,
             connected_scene_rect: None,
             connected_scene_rotation: Rotation::R0,
+            connected_canvas_scale_factor: 1.0,
             show_projection_handle: true,
             display_info: None,
             config: Settings::default(),
@@ -129,9 +131,10 @@ impl Canvas {
         self.scale_factor = self.calc_scale_factor();
     }
 
-    pub fn connect_scene_rect(&mut self, rect: Option<egui::Rect>, rotation: Rotation) {
+    pub fn connect_scene_rect(&mut self, rect: Option<egui::Rect>, rotation: Rotation, scale_factor: f32) {
         self.connected_scene_rect = rect;
         self.connected_scene_rotation = rotation;
+        self.connected_canvas_scale_factor = scale_factor;
     }
 
     pub fn set_pdf(
@@ -198,6 +201,10 @@ impl Canvas {
         self.to_rotated_pos(pos, rotation.backwards())
     }
 
+    pub fn get_scale_factor(&self) -> f32 {
+        return self.scale_factor;
+    }
+
     pub fn calc_scale_factor(&self) -> f32 {
         match self.canvas_type {
             CanvasType::Projection => self.calc_real_scale_factor(),
@@ -245,10 +252,11 @@ impl Canvas {
             CanvasType::Preview => Scene::new()
                 .zoom_range(egui::Rangef::new(0.01, 1000.0)),
             CanvasType::Projection => {
-                let sf = self.calc_real_scale_factor();
+                //let sf = self.calc_real_scale_factor();
 
                 Scene::new()
-                    .zoom_range(egui::Rangef::point(sf))
+                    //.zoom_range(egui::Rangef::point(sf))
+                    .zoom_range(egui::Rangef::point(1.0))
                 },
         };
         let s = scene_rect.size();
@@ -267,8 +275,11 @@ impl Canvas {
                     let radius = 10.0 * scale;
                     let pos = connected_rect.center();
                     let pos = self.to_rotated_pos(pos, self.connected_scene_rotation);
+                    let pos = pos / (self.connected_canvas_scale_factor / self.scale_factor);
                     let painted_rect = self.connected_scene_rotation.clone();
-                    let mut painted_rect = painted_rect.rot_rect(&connected_rect);
+
+                    let painted_rect = painted_rect.rot_rect(&connected_rect);
+                    let mut painted_rect = painted_rect / (self.connected_canvas_scale_factor / self.scale_factor);
                     painted_rect.set_center(pos);
 
                     let painter = ui.painter();
@@ -293,6 +304,7 @@ impl Canvas {
                     if response.total_drag_delta().is_some() {
                         let newpos = painted_rect.center() + response.drag_delta();
                         let newpos = self.from_rotated_pos(newpos, self.connected_scene_rotation);
+                        let newpos = newpos * (self.connected_canvas_scale_factor / self.scale_factor);
                         let mut new_connected_rect = connected_rect.clone();
                         new_connected_rect.set_center(newpos);
                         self.connected_scene_rect = Some(new_connected_rect);
@@ -415,6 +427,7 @@ impl Canvas {
     }
 
     fn create_layout(&mut self) {
+        //println!("create layout");
         //if self.imgs.len() == 0 {
         if self.c_imgs.len() == 0 {
             self.num_cols = 0;
@@ -448,18 +461,13 @@ impl Canvas {
         else {
             0
         };
-        let mut cropboxes: Vec<mupdf::Rect> = vec![];
-        if let Some(p) = &self.pdf {
-            cropboxes = p.lock().unwrap().get_cropboxes().clone();
-        }
 
         for (_r, col) in current_layout.iter().enumerate() {
             for (_c, v) in col.iter().enumerate() {
                 if let Some(v) = v {
-                    //let cbox = &self.pdf.get_cropboxes()[*v];
-                    let cbox = cropboxes[*v as usize];
-                    max_w = max_w.max(cbox.width());
-                    max_h = max_h.max(cbox.height());
+                    let ci = self.c_imgs[*v as usize].clone();
+                    max_w = max_w.max(ci.width() as f32);
+                    max_h = max_h.max(ci.height() as f32);
                 }
             }
         }
@@ -563,7 +571,6 @@ impl Canvas {
         ui.add(egui::Checkbox::new(&mut canvas.invert, "Invert"));
         if before_invert != canvas.invert {
             if let Some(pdf) = &canvas.pdf {
-                println!("invert");
                 pdf.lock().unwrap().projected_needs_update = true;
             }
         }

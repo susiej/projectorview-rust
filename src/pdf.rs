@@ -105,10 +105,6 @@ impl Pdf {
         return page;
     }
 
-    pub fn get_cropboxes(&self) -> &Vec<mupdf::Rect> {
-        return &self.cropboxes;
-    }
-
     pub fn get_trims(&self) -> Trims {
         return self.trims.clone();
     }
@@ -143,6 +139,7 @@ impl Pdf {
                 let img = egui::ColorImage::from_rgb([width as usize, height as usize], samples);
                 return img
             }).collect();
+        //println!("i  {:?}", c_imgs[0].width());
         return c_imgs;
     }
 
@@ -188,7 +185,6 @@ impl Pdf {
             return true;
         }
         return false;
-
     }
 
     pub fn right_label(ui: &mut Ui, label: &str) {
