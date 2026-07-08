@@ -73,9 +73,11 @@ impl Pdf {
         return &self.cropboxes;
     }
 
-    pub fn create_images(&self, scale_factor: Option<f32>, min_line_width: Option<f32>) -> Vec<egui::Image<'static>> {
+    //pub fn create_images(&self, scale_factor: Option<f32>, min_line_width: Option<f32>) -> Vec<egui::Image<'static>> {
+    pub fn create_images(&self, scale_factor: Option<f32>, min_line_width: Option<f32>) -> Vec<egui::ColorImage> {
         //let layers = self.doc.layer_ui_configs();
         let mut imgs: Vec<egui::Image> = Vec::new();
+        let mut c_imgs: Vec<egui::ColorImage> = Vec::new();
 
         let mut ctx = Context::default();
         if let Some(w) = min_line_width {
@@ -90,17 +92,34 @@ impl Pdf {
             let page = self.doc.load_page(i).unwrap();
             let mut pdf_page: PdfPage = page.try_into().unwrap();
             let _ = pdf_page.set_rotation(0);
-            let pix = pdf_page.to_pixmap(&matrix, &Colorspace::device_rgb(), true, true).unwrap();
-            let src = egui::ImageSource::from(( format!("bytes://pdf_{i}.ppm"), pix.samples().to_vec()));
-            let img = egui::Image::new(src.clone());
+            let mut pixmap = pdf_page.to_pixmap(&matrix, &Colorspace::device_rgb(), true, true).unwrap();
+            //pixmap.set_resolution(300, 300);
+            //let src = egui::ImageSource::from(( format!("bytes://pdf_{i}.ppm"), pixmap.samples().to_vec()));
+            //let img = egui::Image::new(src.clone());
             //let svg = pdf_page.to_svg(&matrix).unwrap();
             //let b = svg.clone().into_bytes();
             //let src = egui::ImageSource::from(( format!("bytes://pdf_{i}.svg"), svg.clone().into_bytes()));
             //let img = egui::Image::new(src.clone());
             //println!("{:?}", img);
-            imgs.push(img);
+            //imgs.push(img);
+            let width = pixmap.width();
+            let height = pixmap.height();
+            let samples = pixmap.samples();
+            let pixels: Vec<egui::Color32> = samples
+                .chunks(4)
+                .map(|chunk| egui::Color32::from_rgba_unmultiplied(chunk[0], chunk[1], chunk[2], chunk[3]))
+                .collect();
+            let c_img = egui::ColorImage {
+                size: [width as usize, height as usize],
+                source_size: Vec2{x: width as f32, y: height as f32},
+                pixels,
+            };
+            
+            c_imgs.push(c_img);
+            
         }
-        return imgs;
+        return c_imgs;
+        //return imgs;
     }
 
     pub fn set_pdf(&mut self, path: String) {

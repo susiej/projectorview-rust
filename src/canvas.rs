@@ -28,6 +28,7 @@ pub struct Canvas {
     min_line_width: u32,
     invert: bool,
     imgs: Vec<egui::Image<'static>>,
+    c_imgs: Vec<egui::ColorImage>,
     columns: usize,
     rows: usize,
     start_page: usize,
@@ -53,6 +54,7 @@ impl Default for Canvas {
             min_line_width: 0,
             invert: false,
             imgs: Vec::new(),
+            c_imgs: Vec::new(),
             columns: 1,
             rows: 1,
             start_page: 1,
@@ -86,7 +88,8 @@ impl Canvas {
 
     fn recalculate(&mut self) {
         if let Some(p) = &self.pdf {
-            self.imgs = p.create_images(Some(1.0), Some(1.0));
+            //self.imgs = p.create_images(Some(1.0), Some(1.0));
+            self.c_imgs = p.create_images(Some(1.0), Some(1.0));
         }
         self.create_layout();
     }
@@ -207,7 +210,8 @@ impl Canvas {
     }
 
     fn create_layout(&mut self) {
-        if self.imgs.len() == 0 {
+        //if self.imgs.len() == 0 {
+        if self.c_imgs.len() == 0 {
             self.num_cols = 0;
             self.num_rows = 0;
             return
@@ -251,14 +255,14 @@ impl Canvas {
     }
 
     fn layout_images(&self, ui: &mut Ui, resize: bool) {
-        if self.imgs.len() == 0 {
+        if self.c_imgs.len() == 0 {
             // TODO set no drag?
             return
         }
         for (r, col) in self.current_layout.iter().enumerate() {
             for (c, v) in col.iter().enumerate() {
                 if let Some(v) = v {
-                    let img = &self.imgs[*v];
+                    //let img = &self.imgs[*v];
                     // TODO invert?
                     let x = c as f32 * self.max_w;
                     let y = r as f32 * self.max_h;
@@ -266,7 +270,12 @@ impl Canvas {
                     let max = Pos2{ x: x + self.max_w, y: y + self.max_h };
                     //println!("| {:?} {:?} {:?}", v, min, max);
                     //println!("{:?}", img);
-                    self.imgs[*v].paint_at(&ui, egui::Rect{ min: min, max: max});
+                    //self.imgs[*v].paint_at(&ui, egui::Rect{ min: min, max: max});
+                    let texture: egui::TextureHandle = ui.ctx().load_texture("page_{c}_{r}", self.c_imgs[*v].clone(), Default::default());
+                    let size = texture.size_vec2();
+                    let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
+                    egui::Image::new(sized_texture).paint_at(&ui, egui::Rect{ min: min, max: max});
+
 
                 }
             }
