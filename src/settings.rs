@@ -62,8 +62,9 @@ pub struct PdfSettings {
     pub columns: usize,
     pub rows: usize,
     pub custom_layout: LayoutT,
-    pub trim_unit: TrimUnit,
     pub trims: Trims,
+    #[serde(default)]
+    pub overlaps: Overlaps,
     #[serde(default)]
     pub layer_configs: Vec<LayerConfig>,
 }
@@ -92,22 +93,22 @@ impl ::std::default::Default for PdfSettings {
         columns: 1,
         rows: 1,
         custom_layout: Vec::new(),
-        trim_unit: TrimUnit::Cms,
-        trims: Trims{left: 0.0, right: 0.0, top: 0.0, bottom: 0.0},
+        trims: Trims{left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, unit: MeasureUnit::Cms},
+        overlaps: Overlaps{horizontal: 0.0, vertical: 0.0, unit: MeasureUnit::Cms},
         layer_configs: Vec::new(),
 	} }
 }
 
 impl PdfSettings {
-    pub fn update(&mut self, layout_type: LayoutType, start_page: usize, end_page: usize, columns: usize, rows: usize, custom_layout: LayoutT, trim_unit: TrimUnit, trims: Trims, layer_configs: Vec<LayerConfig>) {
+    pub fn update(&mut self, layout_type: LayoutType, start_page: usize, end_page: usize, columns: usize, rows: usize, custom_layout: LayoutT, trims: Trims, overlaps: Overlaps, layer_configs: Vec<LayerConfig>) {
         self.layout_type = layout_type;
         self.start_page = start_page;
         self.end_page = end_page;
         self.columns = columns;
         self.rows = rows;
         self.custom_layout = custom_layout;
-        self.trim_unit = trim_unit;
         self.trims = trims;
+        self.overlaps = overlaps;
         self.layer_configs = layer_configs;
     }
 }

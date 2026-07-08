@@ -139,7 +139,10 @@ impl ProjectorView {
         self.filehash = Some(filehash);
         self.pdf_config = Some(pdf_config);
 
-        let pdf = Pdf::new(filepath.to_string(), self.pdf_config.as_ref().unwrap().trim_unit.clone(), self.pdf_config.as_ref().unwrap().trims.clone());
+        let pdf = Pdf::new(
+            filepath.to_string(), 
+            self.pdf_config.as_ref().unwrap().trims.clone(),
+        );
         self.pdf = Some(Arc::new(Mutex::new(pdf)));
         let num_pages = self.pdf.as_ref().unwrap().lock().unwrap().page_count();
         self.load_pdf_config();
@@ -201,11 +204,15 @@ impl ProjectorView {
         let mut update = false;
         if self.pdf_layout.lock().unwrap().get_needs_update() {
             update = true;
+        }
+        if self.pdf_layout.lock().unwrap().get_needs_new_rect() {
+            update = true;
             self.preview_scene_rect = self.preview_canvas.calc_scene_rect();
             self.projected_scene_rect = self.projected_canvas.calc_scene_rect();
             self.connect_preview_to_projected();
         }
         self.pdf_layout.lock().unwrap().set_needs_update(false);
+        self.pdf_layout.lock().unwrap().set_needs_new_rect(false);
         if let Some(pdf) = &self.pdf {
             if pdf.lock().unwrap().preview_needs_update {
                 update = true;
@@ -258,8 +265,8 @@ impl ProjectorView {
                     pdf_layout.get_columns(),
                     pdf_layout.get_rows(),
                     pdf_layout.get_custom_layout(),
-                    p.get_trim_unit(),
                     p.get_trims(),
+                    pdf_layout.get_overlaps(),
                     layer_configs,
                 );
                 let _ = confy::store(&config_name, None, pdf_config);
@@ -278,8 +285,8 @@ impl ProjectorView {
         pdf_layout.set_columns(pdf_config.columns);
         pdf_layout.set_rows(pdf_config.rows);
         pdf_layout.set_custom_layout(pdf_config.custom_layout.clone());
+        pdf_layout.set_overlaps(pdf_config.overlaps.clone());
         if let Some(pdf) = &self.pdf {
-            pdf.lock().unwrap().set_trim_unit(pdf_config.trim_unit);
             pdf.lock().unwrap().set_trims(pdf_config.trims);
             if !pdf_config.layer_configs.is_empty() {
                 let mut layer_configs = pdf.lock().unwrap().get_doc().layer_ui_configs();
@@ -419,6 +426,7 @@ impl eframe::App for ProjectorView {
             if let Some(pdf) = &self.pdf {
                 Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
                 PdfLayout::ui_pdf_layout(ui, &mut self.layout_scene_rect, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
+                PdfLayout::ui_pdf_layout_overlaps(ui, &mut self.pdf_layout.lock().unwrap());
                 Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
                 ui.heading("Projection Image");
                 ui.group(|ui| {
@@ -449,12 +457,15 @@ impl eframe::App for ProjectorView {
             }
 
         });
-        egui::CentralPanel::default().show_inside(ui, |ui| {
-            self.preview_canvas.draw(ui, &mut self.preview_scene_rect, &self.preview_textures);
-            if let Some(r) = self.preview_canvas.connected_scene_rect {
-                self.projected_scene_rect = r;
-            }
-            //ctx.set_pixels_per_point(1.0);
+        ui.scope(|ui| {
+            ui.visuals_mut().panel_fill = egui::Color32::WHITE;
+            egui::CentralPanel::default().show_inside(ui, |ui| {
+                self.preview_canvas.draw(ui, &mut self.preview_scene_rect, &self.preview_textures);
+                if let Some(r) = self.preview_canvas.connected_scene_rect {
+                    self.projected_scene_rect = r;
+                }
+                //ctx.set_pixels_per_point(1.0);
+            });
         });
 
         if self.projection_screen.is_some() {
@@ -477,10 +488,13 @@ impl eframe::App for ProjectorView {
                     //.with_inner_size([200.0, 100.0]),
                 |ui, _class| {
                     egui_extras::install_image_loaders(ui.ctx());
+                    ui.scope(|ui| {
+                        ui.visuals_mut().panel_fill = if self.projected_canvas.is_inverted() { egui::Color32::BLACK} else { egui::Color32::WHITE };
 
-                    egui::CentralPanel::default().show_inside(ui, |ui| {
-                        self.projected_canvas.draw(ui, &mut self.projected_scene_rect, &self.projected_textures);
-                        self.connect_preview_to_projected();
+                        egui::CentralPanel::default().show_inside(ui, |ui| {
+                            self.projected_canvas.draw(ui, &mut self.projected_scene_rect, &self.projected_textures);
+                            self.connect_preview_to_projected();
+                        });
                     });
 
                     if ui.ctx().input(|i| i.viewport().close_requested()) {

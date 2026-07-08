@@ -19,12 +19,14 @@ pub struct PdfLayout {
     pub layout_type: LayoutType,
     columns: usize,
     rows: usize,
+    overlaps: Overlaps,
     custom_layout: LayoutT,
     custom_layout_open: bool,
     show_layout_numbers: bool,
     pdf: Option<Arc<Mutex<Pdf>>>,
     c_imgs: Vec<egui::ColorImage>,
     pub needs_update: bool,
+    pub needs_new_rect: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Copy, Serialize, Deserialize)]
@@ -52,12 +54,14 @@ impl PdfLayout {
             layout_type: LayoutType::Columns,
             columns: 1,
             rows: 1,
+            overlaps: Overlaps::default(),
             custom_layout: vec![],
             custom_layout_open: false,
             show_layout_numbers: false,
             pdf: None,
             c_imgs: Vec::new(),
             needs_update: false,
+            needs_new_rect: false,
 		}
     }
 
@@ -71,6 +75,14 @@ impl PdfLayout {
             self.c_imgs = Vec::new();
         }
     }
+
+    pub fn get_overlaps(&self) -> Overlaps {
+        return self.overlaps.clone();
+    }
+    pub fn set_overlaps(&mut self, overlaps: Overlaps) {
+        self.overlaps = overlaps;
+    }
+
 
     pub fn get_textures(&self, ctx: &egui::Context) -> Vec<egui::TextureHandle> {
         /*
@@ -94,9 +106,17 @@ impl PdfLayout {
         return self.needs_update;
     }
 
+    pub fn get_needs_new_rect(&self) -> bool {
+        return self.needs_new_rect;
+    }
+
     pub fn set_needs_update(&mut self, needs_update: bool) {
         self.needs_update = needs_update;
     }
+    pub fn set_needs_new_rect(&mut self, needs_new_rect: bool) {
+        self.needs_new_rect = needs_new_rect;
+    }
+
 
     pub fn get_custom_layout(&self) -> LayoutT {
         return self.custom_layout.clone();
@@ -208,12 +228,14 @@ impl PdfLayout {
                             if ui.button("Customise").clicked() {
                                 pdf_layout.custom_layout_open = true;
                                 pdf_layout.needs_update = true;
+                                pdf_layout.needs_new_rect = true;
                             }
                         },
 
                     }
                     if before_rows != pdf_layout.rows || before_columns != pdf_layout.columns || before_start_page != pdf_layout.start_page || before_end_page != pdf_layout.end_page || before_type != pdf_layout.layout_type {
                         pdf_layout.needs_update = true;
+                        pdf_layout.needs_new_rect = true;
                     }
                 }
             );
@@ -225,6 +247,43 @@ impl PdfLayout {
         } // end if custom layout
 
     }
+
+    pub fn ui_pdf_layout_overlaps(ui: &mut Ui, pdf_layout: &mut PdfLayout) {
+        let before_overlaps = pdf_layout.overlaps;
+        ui.heading("Overlaps");
+        ui.group(|ui| {
+            ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
+            let speed = match pdf_layout.overlaps.unit {
+                MeasureUnit::Cms => 0.01,
+                MeasureUnit::Inches => 0.01,
+            };
+            egui::Grid::new("overlap_grid")
+                .num_columns(2)
+                .spacing([20.0, 4.0])
+                .show(ui, |ui| {
+                    Pdf::right_label(ui, "Units");
+                    egui::ComboBox::from_id_salt("pdf_layout_overlaps")
+                        .selected_text(pdf_layout.overlaps.unit.to_string())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut pdf_layout.overlaps.unit, MeasureUnit::Cms, "cm");
+                            ui.selectable_value(&mut pdf_layout.overlaps.unit, MeasureUnit::Inches, "inch");
+                        });
+                    ui.end_row();
+
+                    Pdf::right_label(ui, "Horizontal");
+                    ui.add(egui::DragValue::new(&mut pdf_layout.overlaps.horizontal).speed(speed));
+                    ui.end_row();
+
+                    Pdf::right_label(ui, "Vertical");
+                    ui.add(egui::DragValue::new(&mut pdf_layout.overlaps.vertical).speed(speed));
+                    ui.end_row();
+                });
+        });
+        if before_overlaps != pdf_layout.overlaps {
+            pdf_layout.needs_update = true;
+        }
+    }
+
 
     fn ui_custom_layout_leftbar(ui: &mut Ui, pdf_layout: &mut PdfLayout, textures: &Vec<egui::TextureHandle>) {
         let rows = pdf_layout.custom_layout.len();
@@ -277,6 +336,7 @@ impl PdfLayout {
                 if ui.button("Close").clicked() {
                     pdf_layout.custom_layout_open = false;
                     pdf_layout.needs_update = true;
+                    pdf_layout.needs_new_rect = true;
                 };
             });
         });
@@ -379,10 +439,6 @@ impl PdfLayout {
                 PdfLayout::ui_custom_layout_rightbar(ui, scene_rect, pdf_layout, textures);
 
             });
-
-
-
-
 
         }); // end modal
     }

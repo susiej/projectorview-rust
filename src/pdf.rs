@@ -18,17 +18,15 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 use mupdf::pdf::document::PdfLayerConfig;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Copy)]
-pub enum TrimUnit {
-    Pixels,
-    Cms,
+#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Copy)]
+pub enum MeasureUnit {
+    #[default] Cms,
     Inches,
 }
 
-impl TrimUnit {
+impl MeasureUnit {
     pub fn to_string(&self) -> &'static str{
         match self {
-            Self::Pixels => "px",
             Self::Cms => "cm",
             Self::Inches => "inch",
         }
@@ -41,13 +39,26 @@ pub struct Trims {
     pub right: f32,
     pub top: f32,
     pub bottom: f32,
+    #[serde(default)]
+    pub unit: MeasureUnit,
+}
+
+pub enum Direction {
+    Vertical,
+    Horizontal,
+}
+
+#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Copy)]
+pub struct Overlaps {
+    pub horizontal: f32,
+    pub vertical: f32,
+    pub unit: MeasureUnit,
 }
 
 #[derive(Debug)]
 pub struct Pdf {
     doc: PdfDocument,
     trims: Trims,
-    trim_unit: TrimUnit,
     display_lists: Vec<DisplayList>,
     cropboxes: Vec<mupdf::Rect>,
     pub preview_needs_update: bool,
@@ -57,12 +68,11 @@ pub struct Pdf {
 
 
 impl Pdf {
-    pub fn new(path: String, trim_unit: TrimUnit, trims: Trims) -> Self {
-        let (doc, cropboxes, display_lists) = Self::_set_pdf(path, trim_unit, trims);
+    pub fn new(path: String, trims: Trims) -> Self {
+        let (doc, cropboxes, display_lists) = Self::_set_pdf(path, trims);
         Self {
             doc,
             trims,
-            trim_unit,
             display_lists,
             cropboxes,
             preview_needs_update: false,
@@ -84,12 +94,11 @@ impl Pdf {
         }
     }
 
-    pub fn calc_box(mut page: PdfPage, trim_unit: TrimUnit, trims: Trims) -> PdfPage {
+    pub fn calc_box(mut page: PdfPage, trims: Trims) -> PdfPage {
         let convert = |v| {
-            match trim_unit {
-                TrimUnit::Pixels => v,
-                TrimUnit::Cms => v * 72.0 / 2.53,
-                TrimUnit::Inches => v * 72.0,
+            match trims.unit {
+                MeasureUnit::Cms => v * 72.0 / 2.53,
+                MeasureUnit::Inches => v * 72.0,
             }
         };
         let cb = page.media_box().unwrap(); // start with media box
@@ -98,10 +107,10 @@ impl Pdf {
         let x1 = cb.x1 - convert(trims.right);
         let y1 = cb.y1 - convert(trims.bottom);
         let r = mupdf::Rect::new(x0, y0, x1, y1);
-        //println!("{:?} approx rect", r);
-        if cb.contains(r.x0, r.y0) && cb.contains(r.x1, r.y1) { 
-            let _ = page.set_crop_box(r);
-        }
+        let _ = page.set_crop_box(r);
+        //if cb.contains(r.x0, r.y0) && cb.contains(r.x1, r.y1) { 
+        //    let _ = page.set_crop_box(r);
+        //}
         return page;
     }
 
@@ -110,12 +119,6 @@ impl Pdf {
     }
     pub fn set_trims(&mut self, trims: Trims) {
         self.trims = trims;
-    }
-    pub fn get_trim_unit(&self) -> TrimUnit {
-        return self.trim_unit.clone();
-    }
-    pub fn set_trim_unit(&mut self, trim_unit: TrimUnit) {
-        self.trim_unit = trim_unit;
     }
 
     pub fn create_images(&self, scale_factor: f32, invert: bool, min_line_width: f32) -> Vec<egui::ColorImage> {
@@ -129,28 +132,28 @@ impl Pdf {
                 //if min_line_width.fract() != 0.0 {
                 //    ctx.set_aa_level(0);
                 //}
-                let mut pixmap = display_list.to_pixmap(&matrix, &Colorspace::device_rgb(), false).unwrap();
+                let mut pixmap = display_list.to_pixmap(&matrix, &Colorspace::device_rgb(), true).unwrap();
                 if invert {
                     let _ = pixmap.invert();
                 }
                 let width = pixmap.width();
                 let height = pixmap.height();
                 let samples = pixmap.samples();
-                let img = egui::ColorImage::from_rgb([width as usize, height as usize], samples);
+                let img = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], samples);
                 return img
             }).collect();
         //println!("i  {:?}", c_imgs[0].width());
         return c_imgs;
     }
 
-    pub fn _set_pdf(path: String, trim_unit: TrimUnit, trims: Trims) -> (PdfDocument, Vec<mupdf::Rect>, Vec<DisplayList>) {
+    pub fn _set_pdf(path: String, trims: Trims) -> (PdfDocument, Vec<mupdf::Rect>, Vec<DisplayList>) {
         let doc = PdfDocument::open(&path).unwrap();
         let mut cropboxes = Vec::new();
         let mut display_lists = Vec::new();
         for i in 0..doc.page_count().unwrap() {
             let page = doc.load_page(i).unwrap();
             let pdf_page: PdfPage = page.clone().try_into().unwrap();
-            let pdf_page = Pdf::calc_box(pdf_page, trim_unit, trims);
+            let pdf_page = Pdf::calc_box(pdf_page, trims);
             cropboxes.push(pdf_page.crop_box().unwrap());
             display_lists.push(page.clone().to_display_list(true).unwrap());
         }
@@ -163,7 +166,7 @@ impl Pdf {
         for i in 0..self.doc.page_count().unwrap() {
             let page = self.doc.load_page(i).unwrap();
             let pdf_page: PdfPage = page.clone().try_into().unwrap();
-            let pdf_page = Pdf::calc_box(pdf_page, self.trim_unit, self.trims);
+            let pdf_page = Pdf::calc_box(pdf_page, self.trims);
             cropboxes.push(pdf_page.crop_box().unwrap());
             display_lists.push(page.clone().to_display_list(true).unwrap());
         }
@@ -194,15 +197,13 @@ impl Pdf {
     }
 
     pub fn ui_pdf_trims(ui: &mut Ui, pdf: &mut Pdf) {
-        let before_trim_unit = pdf.trim_unit;
         let before_trims = pdf.trims;
         ui.heading("Trims");
         ui.group(|ui| {
             ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
-            let speed = match pdf.trim_unit {
-                TrimUnit::Pixels => 1.0,
-                TrimUnit::Cms => 0.01,
-                TrimUnit::Inches => 0.01,
+            let speed = match pdf.trims.unit {
+                MeasureUnit::Cms => 0.01,
+                MeasureUnit::Inches => 0.01,
             };
             egui::Grid::new("trim_grid")
                 .num_columns(2)
@@ -210,11 +211,10 @@ impl Pdf {
                 .show(ui, |ui| {
                     Pdf::right_label(ui, "Units");
                     egui::ComboBox::from_id_salt("pdf_trims")
-                        .selected_text(pdf.trim_unit.to_string())
+                        .selected_text(pdf.trims.unit.to_string())
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Pixels, "px");
-                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Cms, "cm");
-                            ui.selectable_value(&mut pdf.trim_unit, TrimUnit::Inches, "inch");
+                            ui.selectable_value(&mut pdf.trims.unit, MeasureUnit::Cms, "cm");
+                            ui.selectable_value(&mut pdf.trims.unit, MeasureUnit::Inches, "inch");
                         });
                     ui.end_row();
 
@@ -234,7 +234,7 @@ impl Pdf {
                     ui.add(egui::DragValue::new(&mut pdf.trims.bottom).speed(speed));
                 });
         });
-        if (before_trim_unit != pdf.trim_unit) || (before_trims != pdf.trims) {
+        if before_trims != pdf.trims {
             pdf.set_all_needs_update(true);
         }
     }

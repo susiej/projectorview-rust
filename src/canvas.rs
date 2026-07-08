@@ -140,6 +140,10 @@ impl Canvas {
         }
     }
 
+    pub fn is_inverted(&self) -> bool {
+        return self.invert;
+    }
+
     pub fn set_display_info(&mut self, display_info: Option<DisplayInfo>) {
         self.display_info = display_info;
         self.scale_factor = self.calc_scale_factor();
@@ -234,6 +238,21 @@ impl Canvas {
         }
     }
 
+    pub fn calc_overlap(&self, direction: Direction) -> f32 {
+        let overlaps = self.pdf_layout.lock().unwrap().get_overlaps();
+        let amount = match direction {
+            Direction::Vertical => overlaps.vertical,
+            Direction::Horizontal => overlaps.horizontal,
+        };
+        let amount = amount * self.scale_factor;
+        let pdfdpi = 72.0;
+        let pdfdpm = pdfdpi * 1000.0 / 25.4;
+        match overlaps.unit {
+            MeasureUnit::Cms => amount * pdfdpm / 100.0,
+            MeasureUnit::Inches => amount * pdfdpm / 100.0 * 25.4,
+        }
+    }
+
     pub fn calc_real_scale_factor(&self) -> f32{
         if !self.display_info.is_some() {
             return 0.001;
@@ -251,8 +270,8 @@ impl Canvas {
     }
 
     pub fn draw(&mut self, ui: &mut Ui, scene_rect: &mut egui::Rect, textures: &Vec<PageTextures>) {
+        //println!("{:#?}", ui.visuals());
        // DisplayInfo { id: 4, name: "Display 4", friendly_name: "Apple TV (AirPlay)", raw_handle: 4, x: 1728, y: 397, width: 1280, height: 720, width_mm: 451, height_mm: 253, rotation: 0.0, scale_factor: 1.0, frequency: 60.0, is_primary: false, is_builtin: false }
-       
 
         let scene = match self.canvas_type {
             CanvasType::Preview => Scene::new()
@@ -499,13 +518,30 @@ impl Canvas {
     }
 
     fn layout_images(&self, ui: &mut Ui, textures: &Vec<PageTextures>) {
-        if textures.len() == 0 {
+        if textures.len() == 0 || self.current_layout.len() == 0 {
             return
+        }
+        let mut max_heights = vec![0.0f32; self.current_layout.len()];
+        let mut max_widths = vec![0.0f32; self.current_layout[0].len()];
+        for (r, col) in self.current_layout.iter().enumerate() {
+            for (c, v) in col.iter().enumerate() {
+                if let Some(v) = v {
+                    let page_textures = textures[*v].clone();
+                    max_widths[c] = max_widths[c].max(page_textures.width);
+                    max_heights[r] = max_heights[r].max(page_textures.height);
+                }
+            }
         }
         for (r, col) in self.current_layout.iter().enumerate() {
             for (c, v) in col.iter().enumerate() {
                 if let Some(v) = v {
-                    let pic_origin = Pos2{x: c as f32 * self.max_w, y: r as f32 * self.max_h};
+                    let x: f32 = max_widths[0..c].iter().sum();
+                    let h_overlap = self.calc_overlap(Direction::Horizontal) * (c as f32);
+                    let x = x - h_overlap;
+                    let y: f32 = max_heights[0..r].iter().sum();
+                    let v_overlap = self.calc_overlap(Direction::Vertical) * (r as f32);
+                    let y = y - v_overlap;
+                    let pic_origin = Pos2{x: x, y: y};
                     let pic_origin = self.rotation.rot_pos(&pic_origin);
                     let angle = self.rotation.angle();
 

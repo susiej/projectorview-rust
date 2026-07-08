@@ -15,7 +15,9 @@ pub struct PositionedTexture {
 
 #[derive(Clone)]
 pub struct PageTextures {
-    pub pos_textures: Vec<PositionedTexture>
+    pub pos_textures: Vec<PositionedTexture>,
+    pub width: f32,
+    pub height: f32,
 }
 
 impl PageTextures {
@@ -48,7 +50,9 @@ impl PageTextures {
         //    println!("x {} y {} width {} height {}", p_tex.x, p_tex.y, p_tex.width, p_tex.height);
         //}
         Self {
-            pos_textures
+            pos_textures,
+            width: w as f32,
+            height: h as f32,
         }
     }
 }
