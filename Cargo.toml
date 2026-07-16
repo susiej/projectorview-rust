@@ -7,21 +7,21 @@ edition = "2024"
 rust-version = "1.92"
 
 [dependencies]
-anyhow = "1.0.102"
+anyhow = "1.0.10"
 argh = "0.1.19"
 confy = { version = "2.0.0", features = ["yaml_conf"], default-features = false }
 display-info = "0.5.9"
-eframe = { version = "0.34.1", features = ["default"] }
-egui = { version = "0.34.1", features = ["rayon"] }
-egui_extras = { version = "0.34.1", features = ["default", "image"] }
-egui_file = "0.25.0"
-emath = "0.34.1"
-env_logger = "0.11.9"
+eframe = { version = "0.35.0", features = ["default"] }
+egui = { version = "0.35.0", features = ["rayon"] }
+egui_extras = { version = "0.35.0", features = ["default", "image"] }
+egui_file = "0.27.0"
+emath = "0.35"
+env_logger = "0.11.11"
 mupdf = { version = "0.8.0", path = "../mupdf-rs" }
-rayon = "1.11.0"
+rayon = "1.12.0"
 rfd = "0.17.2"
 serde = { version = "1.0.228", features = ["serde_derive", "derive"] }
-xxhash-rust = { version = "0.8.15", features = ["xxh3"] }
+xxhash-rust = { version = "0.8.17", features = ["xxh3"] }
 
 [patch.crates-io]
 #egui = {path = "../egui/crates/egui" }

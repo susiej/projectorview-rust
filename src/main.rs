@@ -406,7 +406,7 @@ impl eframe::App for ProjectorView {
         self.check_updating(ui.ctx());
         //println!("{:?}", self.projected_canvas.get_scale_factor());
 
-        egui::Panel::top("menu_bar").show_inside(ui, |ui| {
+        egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 self.ui_menu(ui);
             });
@@ -422,7 +422,7 @@ impl eframe::App for ProjectorView {
         if self.projected_textures.len() == 0 {
             self.projected_textures = self.projected_canvas.get_textures(ui.ctx());
         }
-        egui::Panel::left("Left").show_inside(ui, |ui| {
+        egui::Panel::left("Left").show(ui, |ui| {
             
             if let Some(pdf) = &self.pdf {
                 Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
@@ -460,7 +460,7 @@ impl eframe::App for ProjectorView {
         });
         ui.scope(|ui| {
             ui.visuals_mut().panel_fill = egui::Color32::WHITE;
-            egui::CentralPanel::default().show_inside(ui, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 self.preview_canvas.draw(ui, &mut self.preview_scene_rect, &self.preview_textures);
                 if let Some(r) = self.preview_canvas.connected_scene_rect {
                     self.projected_scene_rect = r;
@@ -494,7 +494,7 @@ impl eframe::App for ProjectorView {
                     ui.scope(|ui| {
                         ui.visuals_mut().panel_fill = if self.projected_canvas.is_inverted() { egui::Color32::BLACK} else { egui::Color32::WHITE };
 
-                        egui::CentralPanel::default().show_inside(ui, |ui| {
+                        egui::CentralPanel::default().show(ui, |ui| {
                             self.projected_canvas.draw(ui, &mut self.projected_scene_rect, &self.projected_textures);
                             self.connect_preview_to_projected();
                         });
