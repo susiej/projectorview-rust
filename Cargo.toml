@@ -1,7 +1,7 @@
 [package]
 name = "projectorview-rust"
 authors = ["Susie Johnston <susie@ucc.asn.au>"]
-license = "MIT"
+license = "AGPL"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.92"
