@@ -2305,6 +2305,7 @@ dependencies = [
 [[package]]
 name = "mupdf"
 version = "0.8.0"
+source = "git+https://github.com/susiej/mupdf-rs?branch=dev%2Fprojectorview-rust#dacf723eca6ad28e7d32ae74633dcd14ed1f086c"
 dependencies = [
  "bitflags 2.13.0",
  "font-kit",
@@ -2317,6 +2318,7 @@ dependencies = [
 [[package]]
 name = "mupdf-sys"
 version = "0.8.0"
+source = "git+https://github.com/susiej/mupdf-rs?branch=dev%2Fprojectorview-rust#dacf723eca6ad28e7d32ae74633dcd14ed1f086c"
 dependencies = [
  "bindgen",
  "cc",

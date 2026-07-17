@@ -17,7 +17,7 @@ egui_extras = { version = "0.35.0", features = ["default", "image"] }
 egui_file = "0.27.0"
 emath = "0.35"
 env_logger = "0.11.11"
-mupdf = { version = "0.8.0", path = "../mupdf-rs" }
+mupdf = { version = "0.8.0", git = "https://github.com/susiej/mupdf-rs", branch = "dev/projectorview-rust" }
 rayon = "1.12.0"
 rfd = "0.17.2"
 serde = { version = "1.0.228", features = ["serde_derive", "derive"] }
