@@ -100,6 +100,7 @@ impl ::std::default::Default for PdfSettings {
 }
 
 impl PdfSettings {
+    #[expect(clippy::too_many_arguments)]
     pub fn update(&mut self, layout_type: LayoutType, start_page: usize, end_page: usize, columns: usize, rows: usize, custom_layout: LayoutT, trims: Trims, overlaps: Overlaps, layer_configs: Vec<LayerConfig>) {
         self.layout_type = layout_type;
         self.start_page = start_page;

@@ -25,7 +25,7 @@ pub enum MeasureUnit {
 }
 
 impl MeasureUnit {
-    pub fn to_string(&self) -> &'static str{
+    pub fn as_str(&self) -> &'static str{
         match self {
             Self::Cms => "cm",
             Self::Inches => "inch",
@@ -82,7 +82,7 @@ impl Pdf {
     }
 
     pub fn get_doc(&self) -> &PdfDocument {
-        return &self.doc;
+        &self.doc
     }
 
     pub fn set_all_needs_update(&mut self, needs_update: bool) {
@@ -111,11 +111,11 @@ impl Pdf {
         //if cb.contains(r.x0, r.y0) && cb.contains(r.x1, r.y1) { 
         //    let _ = page.set_crop_box(r);
         //}
-        return page;
+        page
     }
 
     pub fn get_trims(&self) -> Trims {
-        return self.trims.clone();
+        self.trims
     }
     pub fn set_trims(&mut self, trims: Trims) {
         self.trims = trims;
@@ -139,11 +139,10 @@ impl Pdf {
                 let width = pixmap.width();
                 let height = pixmap.height();
                 let samples = pixmap.samples();
-                let img = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], samples);
-                return img
+                egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], samples)
             }).collect();
         //println!("i  {:?}", c_imgs[0].width());
-        return c_imgs;
+        c_imgs
     }
 
     pub fn _set_pdf(path: String, trims: Trims) -> (PdfDocument, Vec<mupdf::Rect>, Vec<DisplayList>) {
@@ -187,7 +186,7 @@ impl Pdf {
         if bounds.width() > 5000.0 || bounds.height() > 5000.0 {
             return true;
         }
-        return false;
+        false
     }
 
     pub fn right_label(ui: &mut Ui, label: &str) {
@@ -211,7 +210,7 @@ impl Pdf {
                 .show(ui, |ui| {
                     Pdf::right_label(ui, "Units");
                     egui::ComboBox::from_id_salt("pdf_trims")
-                        .selected_text(pdf.trims.unit.to_string())
+                        .selected_text(pdf.trims.unit.as_str())
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut pdf.trims.unit, MeasureUnit::Cms, "cm");
                             ui.selectable_value(&mut pdf.trims.unit, MeasureUnit::Inches, "inch");

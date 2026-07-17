@@ -2,7 +2,7 @@
 
 use serde::{Serialize, Deserialize};
 use eframe::{egui, App, Frame};
-use egui::{Scene, Rect, Ui, Grid, Modal, Id};
+use egui::{Scene, Rect, Ui, Grid, Modal, Id, TextureHandle};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use crate::*;
@@ -29,14 +29,12 @@ pub struct PdfLayout {
     pub needs_new_rect: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Copy, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, Copy, Serialize, Deserialize)]
 pub enum LayoutType {
     Rows,
+    #[default]
     Columns,
     Custom,
-}
-impl Default for LayoutType {
-        fn default() -> Self { LayoutType::Columns }
 }
 
 impl Default for PdfLayout {
@@ -77,37 +75,37 @@ impl PdfLayout {
     }
 
     pub fn get_overlaps(&self) -> Overlaps {
-        return self.overlaps.clone();
+        self.overlaps
     }
     pub fn set_overlaps(&mut self, overlaps: Overlaps) {
         self.overlaps = overlaps;
     }
 
 
-    pub fn get_textures(&self, ctx: &egui::Context) -> Vec<egui::TextureHandle> {
+    pub fn get_textures(&self, ctx: &egui::Context) -> Vec<TextureHandle> {
         /*
-        let mut textures: Vec<egui::TextureHandle> = Vec::new();
+        let mut textures: Vec<TextureHandle> = Vec::new();
         for (i, img) in self.c_imgs.iter().enumerate() {
             let id = format!("layout_page_{i}");
-            let texture: egui::TextureHandle = ctx.load_texture(id, img.clone(), Default::default());
+            let texture: TextureHandle = ctx.load_texture(id, img.clone(), Default::default());
             textures.push(texture);
         }
         */
-        let textures: Vec<egui::TextureHandle> = (&self.c_imgs).into_par_iter()
+        let textures: Vec<TextureHandle> = (&self.c_imgs).into_par_iter()
             .enumerate()
             .map(|(i, img)| {
                 let id = format!("layout_page_{i}");
-                return ctx.load_texture(id, img.clone(), Default::default());
+                ctx.load_texture(id, img.clone(), Default::default())
             }).collect();
-        return textures;
+        textures
     }
 
     pub fn get_needs_update(&self) -> bool {
-        return self.needs_update;
+        self.needs_update
     }
 
     pub fn get_needs_new_rect(&self) -> bool {
-        return self.needs_new_rect;
+        self.needs_new_rect
     }
 
     pub fn set_needs_update(&mut self, needs_update: bool) {
@@ -119,11 +117,11 @@ impl PdfLayout {
 
 
     pub fn get_custom_layout(&self) -> LayoutT {
-        return self.custom_layout.clone();
+        self.custom_layout.clone()
     }
 
     pub fn get_layout_type(&self) -> LayoutType {
-        return self.layout_type;
+        self.layout_type
     }
 
     pub fn set_layout_type(&mut self, layout_type: LayoutType) {
@@ -151,11 +149,11 @@ impl PdfLayout {
     }
 
     pub fn get_columns(&self) -> usize {
-        self.columns.max(0)
+        self.columns
     }
 
     pub fn get_rows(&self) -> usize {
-        self.rows.max(0)
+        self.rows
     }
 
     pub fn set_columns(&mut self, columns: usize) {
@@ -170,7 +168,7 @@ impl PdfLayout {
         self.custom_layout = custom_layout;
     }
 
-    pub fn ui_pdf_layout(ui: &mut Ui, scene_rect: &mut egui::Rect, pdf_layout: &mut PdfLayout, textures: &Vec<egui::TextureHandle>) {
+    pub fn ui_pdf_layout(ui: &mut Ui, scene_rect: &mut egui::Rect, pdf_layout: &mut PdfLayout, textures: &[TextureHandle]) {
         ui.heading("Layout");
         ui.group(|ui| {
             ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
@@ -263,7 +261,7 @@ impl PdfLayout {
                 .show(ui, |ui| {
                     Pdf::right_label(ui, "Units");
                     egui::ComboBox::from_id_salt("pdf_layout_overlaps")
-                        .selected_text(pdf_layout.overlaps.unit.to_string())
+                        .selected_text(pdf_layout.overlaps.unit.as_str())
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut pdf_layout.overlaps.unit, MeasureUnit::Cms, "cm");
                             ui.selectable_value(&mut pdf_layout.overlaps.unit, MeasureUnit::Inches, "inch");
@@ -285,7 +283,7 @@ impl PdfLayout {
     }
 
 
-    fn ui_custom_layout_leftbar(ui: &mut Ui, pdf_layout: &mut PdfLayout, textures: &Vec<egui::TextureHandle>) {
+    fn ui_custom_layout_leftbar(ui: &mut Ui, pdf_layout: &mut PdfLayout, textures: &[TextureHandle]) {
         let rows = pdf_layout.custom_layout.len();
         let cols = if rows > 0 { pdf_layout.custom_layout[0].len() } else { 0 };
         let mut current_cols = cols;
@@ -299,16 +297,16 @@ impl PdfLayout {
                     .striped(true)
                     .show(ui, |ui| {
                         ui.label("Rows");
-                        ui.add(egui::DragValue::new(&mut current_rows).speed(1.0).range(0..=50));
+                        ui.add(egui::DragValue::new(&mut current_rows).speed(1.0).range(1..=50));
                         ui.end_row();
                         ui.label("Columns");
-                        ui.add(egui::DragValue::new(&mut current_cols).speed(1.0).range(0..=50));
+                        ui.add(egui::DragValue::new(&mut current_cols).speed(1.0).range(1..=50));
                         ui.end_row();
                     });
                     ui.add(egui::Checkbox::new(&mut pdf_layout.show_layout_numbers, "Show numbers"));
                     ui.end_row();
 
-                    if textures.len() > 0 {
+                    if !textures.is_empty() {
                         ui.add_space(20.0);
                         egui::ScrollArea::vertical()
                             .auto_shrink([true, false]) // Keeps scroll area from shrinking to content
@@ -341,8 +339,8 @@ impl PdfLayout {
             });
         });
         // make sure these don't go negative
-        current_cols = current_cols.max(0);
-        current_rows = current_rows.max(0);
+        current_cols = current_cols.max(1);
+        current_rows = current_rows.max(1);
 
         while pdf_layout.custom_layout.len() < current_rows {
             pdf_layout.custom_layout.push(Vec::new());
@@ -351,7 +349,7 @@ impl PdfLayout {
             pdf_layout.custom_layout.pop();
         }
 
-        for (_i, row) in pdf_layout.custom_layout.iter_mut().enumerate() {
+        for row in pdf_layout.custom_layout.iter_mut() {
             while row.len() < current_cols {
                row.push(None);
             }
@@ -360,20 +358,20 @@ impl PdfLayout {
             }
         }
     }
-    fn ui_custom_layout_rightbar(ui: &mut Ui, scene_rect: &mut egui::Rect, pdf_layout: &mut PdfLayout, textures: &Vec<egui::TextureHandle>) {
+    fn ui_custom_layout_rightbar(ui: &mut Ui, scene_rect: &mut egui::Rect, pdf_layout: &mut PdfLayout, textures: &[TextureHandle]) {
         ui.group(|ui| {
-            if pdf_layout.c_imgs.len() > 0 {
+            if !pdf_layout.c_imgs.is_empty() {
                 let scene = Scene::new()
                     .zoom_range(egui::Rangef::point(1.0));
                 scene.show(ui, scene_rect, |ui| {
                     egui::Grid::new("layout_grid").show(ui, |ui| {
-                        for (_, row) in pdf_layout.custom_layout.iter_mut().enumerate() {
-                            for (_, v) in row.iter_mut().enumerate() {
+                        for row in pdf_layout.custom_layout.iter_mut() {
+                            for v in row.iter_mut() {
                                 let frame = egui::Frame::NONE;
 
                                 let (_, payload): (_, Option<Arc<usize>>) = ui.dnd_drop_zone(frame, |ui| {
                                     if v.is_some() {
-                                        let texture = textures[v.unwrap() as usize].clone();
+                                        let texture = textures[v.unwrap()].clone();
                                         let size = texture.size_vec2();
                                         let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
                                         let resp = ui.add(
@@ -402,7 +400,7 @@ impl PdfLayout {
 
                                     }
                                     else {
-                                        if textures.len() != 0 {
+                                        if !textures.is_empty() {
                                             let texture = textures[0].clone();
                                             let size = texture.size_vec2();
                                             ui.set_min_size(size);
@@ -413,7 +411,7 @@ impl PdfLayout {
                                 
 
                                 if let Some(payload) = payload {
-                                    *v = Some((*payload).clone());
+                                    *v = Some(*payload);
                                 }
 
                             }
@@ -425,7 +423,7 @@ impl PdfLayout {
         });
     }
 
-    fn ui_custom_layout(ui: &mut Ui, scene_rect: &mut egui::Rect, pdf_layout: &mut PdfLayout, textures: &Vec<egui::TextureHandle>) {
+    fn ui_custom_layout(ui: &mut Ui, scene_rect: &mut egui::Rect, pdf_layout: &mut PdfLayout, textures: &[TextureHandle]) {
         let _ = Modal::new(Id::new("Customise")).show(ui.ctx(), |ui| {
             //let rows = pdf_layout.custom_layout.len();
             //let cols = if rows > 0 { pdf_layout.custom_layout[0].len() } else { 0 };
