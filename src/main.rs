@@ -40,6 +40,12 @@ use transformations::*;
 mod pagetextures;
 use pagetextures::*;
 
+#[derive(Default, PartialEq)]
+pub enum SidebarTab {
+    #[default] Setup,
+    Display,
+}
+
 fn main() -> eframe::Result {
 	let args: Args = argh::from_env();
     env_logger::init(); // Log to stderr (if you run with `RUST_LOG=debug`).
@@ -99,6 +105,7 @@ struct ProjectorView {
     preview_textures: Vec<PageTextures>,
     projected_textures: Vec<PageTextures>,
     layout_textures: Vec<egui::TextureHandle>,
+    selected_sidebar_tab: SidebarTab,
 }
 
 impl ProjectorView {
@@ -130,6 +137,7 @@ impl ProjectorView {
             preview_textures: Vec::new(),
             projected_textures: Vec::new(),
             layout_textures: Vec::new(),
+            selected_sidebar_tab: SidebarTab::Setup,
         };
         if let Some(filepath) = args.filepath {
             s.load_pdf(&filepath);
@@ -438,46 +446,34 @@ impl eframe::App for ProjectorView {
         egui::Panel::left("Left").show(ui, |ui| {
             
             if let Some(pdf) = &self.pdf {
-                Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
-                PdfLayout::ui_pdf_layout(ui, &mut self.layout_scene_rect, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
-                PdfLayout::ui_pdf_layout_overlaps(ui, &mut self.pdf_layout.lock().unwrap());
-                Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
-                Transformations::ui_transformations(ui, &mut self.transformations.lock().unwrap(), [&mut self.preview_scene_rect, &mut self.projected_scene_rect]);
-                ui.heading("Projection Image");
-                ui.group(|ui| {
-                    self.ui_screens(ui);
-
-                    /*
-                    let oldpos = self.projected_scene_rect.center();
-                    let newpos = Canvas::ui_mirrored(ui, &mut self.projected_canvas, oldpos);
-                    self.projected_scene_rect.set_center(newpos);
-
-
-                    let (before, after) = Canvas::ui_rotation(ui, &mut self.projected_canvas);
-                    if before != after  {
-                        let newpos = self.projected_scene_rect.center();
-                        let rot = before.diff(after);
-                        let newpos = self.projected_canvas.to_rotated_pos(newpos, rot);
-                        self.projected_scene_rect.set_center(newpos);
-                    }
-
-                    if oldpos != newpos {
-                        if self.projection_screen.is_some() {
-                            self.preview_canvas.connect_scene_rect(Some(self.projected_scene_rect), self.projected_canvas.get_scale_factor());
-                        }
-                    }
-                    */
-
-                    Canvas::ui_invert(ui, &mut self.projected_canvas);
-                    Canvas::ui_min_line_width(ui, &mut self.projected_canvas);
-                    Canvas::ui_show_projection_handle(ui, &mut self.preview_canvas);
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.selected_sidebar_tab, SidebarTab::Setup, egui::RichText::new("Setup").size(20.0));
+                    ui.selectable_value(&mut self.selected_sidebar_tab, SidebarTab::Display, egui::RichText::new("Display").size(20.0));
                 });
 
-                if ui.button("Calibrate").clicked() {
-                    self.calibrate_open = true;
+                if self.selected_sidebar_tab == SidebarTab::Setup {
+                    PdfLayout::ui_pdf_layout(ui, &mut self.layout_scene_rect, &mut self.pdf_layout.lock().unwrap(), &self.layout_textures);
+                    PdfLayout::ui_pdf_layout_overlaps(ui, &mut self.pdf_layout.lock().unwrap());
+                    Pdf::ui_pdf_trims(ui, &mut pdf.lock().unwrap());
                 }
-                if self.calibrate_open {
-                    self.ui_calibration_window(ui);
+                else {
+                    Pdf::ui_pdf_layers(ui, &mut pdf.lock().unwrap());
+                    Transformations::ui_transformations(ui, &mut self.transformations.lock().unwrap(), [&mut self.preview_scene_rect, &mut self.projected_scene_rect]);
+                    ui.heading("Projected Image");
+                    ui.group(|ui| {
+                        self.ui_screens(ui);
+
+                        Canvas::ui_invert(ui, &mut self.projected_canvas);
+                        Canvas::ui_min_line_width(ui, &mut self.projected_canvas);
+                        Canvas::ui_show_projection_handle(ui, &mut self.preview_canvas);
+                    });
+
+                    if ui.button("Calibrate").clicked() {
+                        self.calibrate_open = true;
+                    }
+                    if self.calibrate_open {
+                        self.ui_calibration_window(ui);
+                    }
                 }
             }
 

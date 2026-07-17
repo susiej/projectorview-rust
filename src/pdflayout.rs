@@ -2,7 +2,7 @@
 
 use serde::{Serialize, Deserialize};
 use eframe::{egui, App, Frame};
-use egui::{Scene, Rect, Ui, Grid, Modal, Id, TextureHandle};
+use egui::{Scene, Rect, Ui, Grid, Modal, Id, TextureHandle, Color32};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use crate::*;
@@ -320,7 +320,7 @@ impl PdfLayout {
                                             let id = format!("item_{i}");
                                             ui.dnd_drag_source(id.into(), i, |ui| {
                                                 ui.add(
-                                                    egui::Image::new(sized_texture)
+                                                    egui::Image::new(sized_texture).bg_fill(Color32::WHITE)
                                                 );
                                             });
 
@@ -375,7 +375,7 @@ impl PdfLayout {
                                         let size = texture.size_vec2();
                                         let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
                                         let resp = ui.add(
-                                            egui::Image::new(sized_texture).sense(egui::Sense::click())
+                                            egui::Image::new(sized_texture).bg_fill(Color32::WHITE).sense(egui::Sense::click())
                                         );
 
                                         if let Some(i) = v {
