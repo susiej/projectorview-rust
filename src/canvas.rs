@@ -518,21 +518,6 @@ impl Canvas {
         }
     }
 
-    /*
-    pub fn ui_rotation(ui: &mut Ui, canvas: &mut Canvas) -> (Rotation, Rotation) {
-        ui.label("Rotation");
-        let before_rotation = canvas.rotation;
-        egui::ComboBox::from_id_salt("canvas_rotation")
-            .selected_text(format!("{:?}", canvas.rotation.clone() as i32))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut canvas.rotation, Rotation::R0, "0");
-                ui.selectable_value(&mut canvas.rotation, Rotation::R90, "90");
-                ui.selectable_value(&mut canvas.rotation, Rotation::R180, "180");
-                ui.selectable_value(&mut canvas.rotation, Rotation::R270, "270");
-            });
-        (before_rotation, canvas.rotation)
-    }
-    */
 
     pub fn ui_show_projection_handle(ui: &mut Ui, canvas: &mut Canvas) {
         ui.add(egui::Checkbox::new(&mut canvas.show_projection_handle, "Show projection handle"));
@@ -546,32 +531,6 @@ impl Canvas {
                 pdf.lock().unwrap().projected_needs_update = true;
             }
     }
-    /*
-    pub fn ui_mirrored(ui: &mut Ui, canvas: &mut Canvas, oldpos: Pos2) -> Pos2 {
-        //TODO: speed up by only refreshing layout rather than all images
-        let before_mirror_x = canvas.mirror_x;
-        let before_mirror_y = canvas.mirror_y;
-        ui.add(egui::Checkbox::new(&mut canvas.mirror_x, "Mirror X"));
-        ui.add(egui::Checkbox::new(&mut canvas.mirror_y, "Mirror Y"));
-        let mut pos = oldpos;
-        if before_mirror_x != canvas.mirror_x {
-            if before_mirror_x != canvas.mirror_x {
-                pos.x = pos.x * -1.0;
-            }
-        } 
-        if before_mirror_y != canvas.mirror_y {
-            if before_mirror_y != canvas.mirror_y {
-                pos.y = pos.y * -1.0;
-            }
-        }
-        if before_mirror_x != canvas.mirror_x || before_mirror_y != canvas.mirror_y {
-            if let Some(pdf) = &canvas.pdf {
-                pdf.lock().unwrap().projected_needs_update = true;
-            }
-        }
-        return pos;
-    }
-    */
 
     pub fn ui_min_line_width(ui: &mut Ui, canvas: &mut Canvas) {
         let before_mlw = canvas.min_line_width;
