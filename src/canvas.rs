@@ -476,10 +476,10 @@ impl Canvas {
                     let y = y - v_overlap;
                     let mut pic_origin = Pos2{x, y};
                     pic_origin = self.transformations.rotation.rot_pos(&pic_origin);
-                    let mut angle = self.transformations.rotation.angle();
 
                     let page_textures = textures[*v].clone();
                     for pos_texture in page_textures.pos_textures {
+                        let mut angle = self.transformations.rotation.angle();
                         let texture = pos_texture.texture;
                         let size = texture.size_vec2();
                         let sized_texture = egui::load::SizedTexture::new(texture.id(), size);
