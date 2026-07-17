@@ -5,6 +5,7 @@ license = "AGPL"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.92"
+description = "Helps to project sewing pdfs"
 
 [dependencies]
 anyhow = "1.0.10"
@@ -26,3 +27,11 @@ xxhash-rust = { version = "0.8.17", features = ["xxh3"] }
 [patch.crates-io]
 #egui = {path = "../egui/crates/egui" }
 #eframe = {path = "../egui/crates/eframe" }
+
+[package.metadata.bundle]
+name = "ProjectorView"
+identifier = "au.id.susie.projectorview-rust"
+icon = [ "projectorview.icns" ]
+category = "public.app-category.utilities"
+
+
